@@ -1,0 +1,125 @@
+.app-settings-panel {
+  width: 410px;
+  max-width: calc(100vw - 40px);
+  padding: 25px;
+  border: 1px solid #e5e5e5;
+  border-radius: 12px;
+  color: #333;
+  background: #fff;
+  box-shadow: 0 20px 70px #00000020;
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+}
+.desktop-overlay-settings select { max-width:210px; padding:5px 8px; border:1px solid #e5e5e5; border-radius:5px; background:#fff; color:#333; font:inherit; }
+.desktop-overlay-range { display:block; margin:15px 0; font-size:11px; color:#777; }
+.desktop-overlay-range > span { display:flex; justify-content:space-between; }
+.desktop-overlay-range input { width:100%; accent-color:var(--accent); margin:8px 0 0; }
+.desktop-overlay-check { display:flex; align-items:center; gap:7px; margin:12px 0; font-size:12px; }
+.desktop-overlay-check input { accent-color:var(--accent); }
+.desktop-overlay-hint,.desktop-overlay-status { font-size:10px; line-height:1.8; color:#888; margin:12px 0; }
+.desktop-overlay-status { color:#666; }
+.desktop-overlay-try { width:100%; padding:9px; border:1px solid #ddd; border-radius:6px; background:#fafafa; color:#333; font:600 12px var(--font); cursor:pointer; }
+.desktop-overlay-try:disabled { opacity:.5; cursor:wait; }
+.app-settings-panel::backdrop {
+  background: #00000028;
+  backdrop-filter: blur(3px);
+}
+.app-settings-panel > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.app-settings-title-row { display: flex; align-items: center; gap: 8px; }
+.app-settings-title-row h2 {
+  margin: 0;
+  font: 700 20px var(--font);
+}
+.app-settings-panel > section {
+  margin-top: 28px;
+}
+.app-settings-panel > section > h3 {
+  margin: 0 0 12px;
+  font: 500 11px var(--font);
+  color: #999;
+}
+.app-settings-profile {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 14px 0;
+  color: #444;
+  border: 0;
+  border-block: 1px solid #eee;
+  background: none;
+  text-align: left;
+  font: 600 13px var(--font);
+  cursor: pointer;
+}
+.app-settings-profile small {
+  display: block;
+  margin-top: 7px;
+  font: 400 11px var(--font);
+  color: #999;
+}
+.app-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 0;
+  font: 12px var(--font);
+  border-bottom: 1px solid #eee;
+}
+.app-settings-row strong {
+  font-weight: 500;
+  color: #777;
+}
+.app-settings-panel > footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 25px;
+}
+.app-settings-panel--wide[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, calc(100vw - 40px));
+  height: calc(100vh - 48px);
+  overflow: hidden;
+}
+
+.app-settings-panel--wide > header { flex-shrink: 0; }
+.app-settings-detail {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  margin-top: 16px;
+}
+.app-settings-detail .forge-page.is-embedded { max-width: none; padding: 0; }
+.app-settings-detail .forge-page.is-embedded > .plugin-page-header { display: none; }
+.assistant-execution-choices { width:100%; margin-top:15px; }
+.assistant-execution-choices button + button { border-top:0; }
+.assistant-execution-choices button:hover { color:var(--accent-text); }
+.assistant-execution-choices button small { color:#666; line-height:1.5; }
+.recycle-settings { width:100%; min-width:0; font-size:12px; }
+.recycle-settings > p { margin:0 0 12px; color:#666; }
+.recycle-settings ul { list-style:none; margin:0 0 14px; padding:0; }
+.recycle-settings li { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 0; border-bottom:1px solid #eee; }
+.recycle-settings li > div { min-width:0; }
+.recycle-settings li strong, .recycle-settings li small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.recycle-settings li small { margin-top:5px; color:#737373; }
+.recycle-settings button { flex:none; }
+.app-settings-focus-days {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.app-settings-focus-days input {
+  width: 56px;
+  padding: 4px 5px;
+  border: 1px solid #dadce1;
+  border-radius: 5px;
+  font: inherit;
+  text-align: center;
+}

@@ -1,0 +1,2699 @@
+diff --git b/src/main/index.ts a/src/main/index.ts
+index 617481a..025dd8e 100644
+--- b/src/main/index.ts
++++ a/src/main/index.ts
+@@ -61,6 +61,20 @@ import {
+   saveScheduleEvent
+ } from "./services/schedule";
+ import { loadTimetableWorkbook, readAndSaveTimetable } from "./services/timetable";
++import {
++  chatWithLogic,
++  getLogicSnapshot,
++  getLogicStatus,
++  getLogicTruth,
++  openLogicPanel,
++  requestLogicAway,
++  returnFromLogicAway,
++  saveLogicRoot,
++  setLogicQuiet,
++  shutdownLogicService,
++  startLogicService,
++  stopLogicAssistant
++} from "./services/logic";
+ import {
+   analyzeQqTasks,
+   applyQqPlanToSchedule,
+@@ -90,6 +104,8 @@ let studioWindow: BrowserWindow | null = null;
+ let overlayWindow: BrowserWindow | null = null;
+ let tray: Tray | null = null;
+ let isQuitting = false;
++let logicShutdownStarted = false;
++let logicShutdownFinished = false;
+ let overlaySize = { width: 400, height: 96 };
+ let overlayPresented = false;
+ 
+@@ -103,15 +119,6 @@ async function readSavedLayout(): Promise<unknown | null> {
+     const parsed = JSON.parse(content) as unknown;
+     const migrated = migrateLayoutDocument(parsed);
+     if (JSON.stringify(parsed) !== JSON.stringify(migrated)) {
+-      const previous = parsed as Partial<LayoutDocument>;
+-      const removedWidget = [previous.compact, previous.expanded].some(
+-        (surface) => surface?.items?.some((item) => item.widgetId === "logic-assistant.companion")
+-      );
+-      if (removedWidget) {
+-        // Preserve widget placement and typography for a future module restore.
+-        await writeFile(`${layoutFilePath()}.before-module-removal.json`, content, { encoding: "utf8", flag: "wx" })
+-          .catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
+-      }
+       await writeSavedLayout(migrated);
+     }
+     return migrated;
+@@ -206,6 +213,7 @@ function isStudioView(value: unknown): value is StudioView {
+     value === "timetable" ||
+     value === "ai" ||
+     value === "forge" ||
++    value === "logic" ||
+     value === "qqTasks"
+   );
+ }
+@@ -382,7 +390,7 @@ function createStudioWindow(view?: StudioView): BrowserWindow {
+ }
+ 
+ function broadcastDataChanged(
+-  kind: "notes" | "schedule" | "ai" | "forge"
++  kind: "notes" | "schedule" | "ai" | "forge" | "logic"
+     | "qqTasks"
+ ): void {
+   for (const window of BrowserWindow.getAllWindows()) {
+@@ -622,6 +630,51 @@ function registerIpc(): void {
+     await revealForgePlugin(pluginId);
+   });
+ 
++  ipcMain.handle("logic:status", () => getLogicStatus());
++  ipcMain.handle("logic:start", async () => {
++    const status = await startLogicService();
++    broadcastDataChanged("logic");
++    return status;
++  });
++  ipcMain.handle("logic:snapshot", (_event, since: unknown) =>
++    getLogicSnapshot(typeof since === "number" ? since : 0)
++  );
++  ipcMain.handle("logic:truth", () => getLogicTruth());
++  ipcMain.handle("logic:chat", async (_event, text: unknown) => {
++    if (typeof text !== "string") throw new Error("Invalid Logic chat input");
++    const result = await chatWithLogic(text);
++    broadcastDataChanged("logic");
++    return result;
++  });
++  ipcMain.handle("logic:quiet", async (_event, quiet: unknown) => {
++    if (typeof quiet !== "boolean") throw new Error("Invalid Logic quiet value");
++    const result = await setLogicQuiet(quiet);
++    broadcastDataChanged("logic");
++    return result;
++  });
++  ipcMain.handle("logic:safeword", async () => {
++    const result = await stopLogicAssistant();
++    broadcastDataChanged("logic");
++    return result;
++  });
++  ipcMain.handle("logic:away", async (_event, reason: unknown) => {
++    if (typeof reason !== "string") throw new Error("Invalid Logic away reason");
++    const result = await requestLogicAway(reason);
++    broadcastDataChanged("logic");
++    return result;
++  });
++  ipcMain.handle("logic:back", async () => {
++    const result = await returnFromLogicAway();
++    broadcastDataChanged("logic");
++    return result;
++  });
++  ipcMain.handle("logic:open-panel", () => openLogicPanel());
++  ipcMain.handle("logic:save-root", async (_event, rootPath: unknown) => {
++    if (typeof rootPath !== "string") throw new Error("Invalid Logic root path");
++    await saveLogicRoot(rootPath);
++    broadcastDataChanged("logic");
++  });
++
+   ipcMain.handle("qq-tasks:snapshot", () => getQqTaskSnapshot());
+   ipcMain.handle("qq-tasks:save-settings", async (_event, input: unknown) => {
+     const settings = await saveQqTasksSettings(
+@@ -688,10 +741,20 @@ if (!hasSingleInstanceLock) {
+     showDesktopIsland();
+   });
+ 
+-  app.on("before-quit", () => {
++  app.on("before-quit", (event) => {
+     isQuitting = true;
+     globalShortcut.unregisterAll();
+     shutdownQqTasks();
++    if (logicShutdownFinished) return;
++    event.preventDefault();
++    if (logicShutdownStarted) return;
++    logicShutdownStarted = true;
++    void shutdownLogicService()
++      .catch((error) => console.warn("Unable to stop Logic Assistant", error))
++      .finally(() => {
++        logicShutdownFinished = true;
++        app.quit();
++      });
+   });
+ 
+   app.on("window-all-closed", () => {
+@@ -715,6 +778,17 @@ if (!hasSingleInstanceLock) {
+       console.warn("Unable to register the quick capture shortcut");
+     }
+ 
++    if (process.env.NEXUS_DISABLE_LOGIC_AUTOSTART !== "1") {
++      setTimeout(() => {
++        void startLogicService()
++          .then(() => broadcastDataChanged("logic"))
++          .catch((error) => {
++            console.warn("Unable to start Logic Assistant", error);
++            broadcastDataChanged("logic");
++          });
++      }, 350);
++    }
++
+     if (process.env.NEXUS_DISABLE_QQ_AUTOSTART !== "1") {
+       setTimeout(() => {
+         void startQqTasksIfConfigured();
+diff --git b/src/main/services/logic.ts a/src/main/services/logic.ts
+new file mode 100644
+index 0000000..a80734f
+--- /dev/null
++++ a/src/main/services/logic.ts
+@@ -0,0 +1,410 @@
++import { spawn, type ChildProcess } from "node:child_process";
++import { access, mkdir, readFile, writeFile } from "node:fs/promises";
++import { isAbsolute, join } from "node:path";
++import { app, shell } from "electron";
++import { z } from "zod";
++import {
++  logicMessageSchema,
++  logicStateSchema,
++  logicTruthSchema,
++  type LogicActionResult,
++  type LogicMessage,
++  type LogicServiceStatus,
++  type LogicSnapshot,
++  type LogicTruth
++} from "../../shared/logic";
++
++const DEFAULT_ROOT = "D:\\编程助手\\logic";
++const PORT_START = 8765;
++const PORT_COUNT = 10;
++const MAX_OUTPUT_CHARS = 20_000;
++
++const settingsSchema = z
++  .object({
++    rootPath: z.string().trim().min(1)
++  })
++  .strict();
++
++let managedProcess: ChildProcess | null = null;
++let launchPromise: Promise<LogicServiceStatus> | null = null;
++let lastError: string | null = null;
++let outputTail = "";
++
++function settingsPath(): string {
++  return join(app.getPath("userData"), "logic-service.json");
++}
++
++function fallbackRoot(): string {
++  return process.env.LOGIC_ASSISTANT_ROOT?.trim() || DEFAULT_ROOT;
++}
++
++async function getRootPath(): Promise<string> {
++  try {
++    const parsed = settingsSchema.parse(
++      JSON.parse(await readFile(settingsPath(), "utf8"))
++    );
++    if (isAbsolute(parsed.rootPath)) return parsed.rootPath;
++  } catch (error) {
++    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
++      console.warn("Unable to read Logic Assistant settings", error);
++    }
++  }
++  return fallbackRoot();
++}
++
++async function requestJson<T>(
++  port: number,
++  path: string,
++  init: RequestInit = {},
++  timeoutMs = 8_000
++): Promise<T> {
++  if (!path.startsWith("/") || path.includes("..")) {
++    throw new Error("非法的 Logic Assistant API 路径");
++  }
++  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
++    ...init,
++    redirect: "error",
++    signal: AbortSignal.timeout(timeoutMs)
++  });
++  const text = await response.text();
++  if (!response.ok) {
++    throw new Error(
++      text.replace(/\s+/g, " ").trim().slice(0, 500) ||
++        `Logic Assistant 返回 HTTP ${response.status}`
++    );
++  }
++  try {
++    return JSON.parse(text) as T;
++  } catch {
++    throw new Error("Logic Assistant 返回了无法解析的数据");
++  }
++}
++
++async function findPort(): Promise<number | null> {
++  const checks = Array.from({ length: PORT_COUNT }, async (_, offset) => {
++    const port = PORT_START + offset;
++    try {
++      const result = await requestJson<{ ok?: unknown }>(
++        port,
++        "/api/ping",
++        {},
++        450
++      );
++      return result.ok === true ? port : null;
++    } catch {
++      return null;
++    }
++  });
++  const ports = (await Promise.all(checks)).filter(
++    (port): port is number => port !== null
++  );
++  return ports[0] ?? null;
++}
++
++function appendOutput(chunk: Buffer): void {
++  outputTail = `${outputTail}${chunk.toString("utf8")}`.slice(-MAX_OUTPUT_CHARS);
++}
++
++function processIsAlive(): boolean {
++  return Boolean(
++    managedProcess &&
++      managedProcess.exitCode === null &&
++      managedProcess.signalCode === null
++  );
++}
++
++function diagnosticError(error: unknown): string {
++  const message = error instanceof Error ? error.message : String(error);
++  const output = outputTail.replace(/\s+/g, " ").trim();
++  return output ? `${message} · ${output.slice(-900)}` : message;
++}
++
++export async function getLogicStatus(): Promise<LogicServiceStatus> {
++  const rootPath = await getRootPath();
++  const port = await findPort();
++  return {
++    connected: port !== null,
++    managed: processIsAlive(),
++    rootPath,
++    port,
++    lastError
++  };
++}
++
++async function waitForExit(timeoutMs: number): Promise<boolean> {
++  const startedAt = Date.now();
++  while (processIsAlive() && Date.now() - startedAt < timeoutMs) {
++    await new Promise((resolve) => setTimeout(resolve, 120));
++  }
++  return !processIsAlive();
++}
++
++async function stopOwnedProcess(): Promise<void> {
++  if (!managedProcess) return;
++  const port = await findPort();
++  if (port !== null) {
++    try {
++      await requestJson(port, "/api/quit", { method: "POST" }, 700);
++    } catch {
++      // The process may already be exiting; the fallback below is intentional.
++    }
++  }
++  if (!(await waitForExit(1_600)) && managedProcess) {
++    managedProcess.kill();
++    await waitForExit(700);
++  }
++  managedProcess = null;
++}
++
++export async function startLogicService(): Promise<LogicServiceStatus> {
++  if (processIsAlive()) return getLogicStatus();
++  if (launchPromise) return launchPromise;
++
++  launchPromise = (async () => {
++    const existingPort = await findPort();
++    if (existingPort !== null) {
++      lastError = null;
++      return {
++        connected: true,
++        managed: false,
++        rootPath: await getRootPath(),
++        port: existingPort,
++        lastError: null
++      };
++    }
++
++    const rootPath = await getRootPath();
++    if (!isAbsolute(rootPath)) {
++      throw new Error("编程助手路径必须是绝对路径");
++    }
++    await access(join(rootPath, "app.py"));
++    await access(join(rootPath, "config.ini"));
++
++    outputTail = "";
++    lastError = null;
++    managedProcess = spawn("py.exe", ["-3.9", "app.py"], {
++      cwd: rootPath,
++      windowsHide: true,
++      stdio: ["ignore", "pipe", "pipe"],
++      env: {
++        ...process.env,
++        LOGIC_NO_WINDOW: "1",
++        PYTHONUTF8: "1",
++        PYTHONIOENCODING: "utf-8"
++      }
++    });
++    managedProcess.stdout?.on("data", appendOutput);
++    managedProcess.stderr?.on("data", appendOutput);
++    managedProcess.once("error", (error) => {
++      lastError = diagnosticError(error);
++    });
++    managedProcess.once("exit", (code, signal) => {
++      if (code && code !== 0 && !lastError) {
++        lastError = diagnosticError(
++          new Error(`Logic Assistant 已退出（${code}${signal ? `, ${signal}` : ""}）`)
++        );
++      }
++      managedProcess = null;
++    });
++
++    const startedAt = Date.now();
++    while (Date.now() - startedAt < 14_000) {
++      const port = await findPort();
++      if (port !== null) {
++        return {
++          connected: true,
++          managed: true,
++          rootPath,
++          port,
++          lastError: null
++        };
++      }
++      if (!processIsAlive()) break;
++      await new Promise((resolve) => setTimeout(resolve, 220));
++    }
++
++    if (managedProcess) {
++      managedProcess.kill();
++      managedProcess = null;
++    }
++    lastError =
++      outputTail.replace(/\s+/g, " ").trim().slice(-1_200) ||
++      "后台没有在 14 秒内开放本地端口。";
++    throw new Error(lastError);
++  })()
++    .catch((error) => {
++      lastError = diagnosticError(error);
++      throw new Error(lastError);
++    })
++    .finally(() => {
++      launchPromise = null;
++    });
++
++  return launchPromise;
++}
++
++export async function getLogicSnapshot(since = 0): Promise<LogicSnapshot> {
++  const boundedSince = Number.isFinite(since)
++    ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(since)))
++    : 0;
++  const status = await getLogicStatus();
++  if (!status.connected || status.port === null) {
++    return { service: status, state: null, messages: [], lastId: boundedSince };
++  }
++
++  try {
++    const [rawState, rawMessages] = await Promise.all([
++      requestJson<unknown>(status.port, "/api/state", {}, 4_000),
++      requestJson<unknown>(
++        status.port,
++        `/api/messages?since=${boundedSince}`,
++        {},
++        4_000
++      )
++    ]);
++    const state = logicStateSchema.parse(rawState);
++    const envelope = rawMessages as {
++      messages?: unknown;
++      last_id?: unknown;
++    };
++    const parsedMessages: LogicMessage[] = Array.isArray(envelope.messages)
++      ? envelope.messages
++          .map((message) => logicMessageSchema.safeParse(message))
++          .filter((result) => result.success)
++          .map((result) => result.data)
++      : [];
++    const lastId =
++      typeof envelope.last_id === "number" && Number.isFinite(envelope.last_id)
++        ? Math.max(0, Math.floor(envelope.last_id))
++        : parsedMessages.reduce(
++            (largest, message) => Math.max(largest, message.id),
++            boundedSince
++          );
++    lastError = null;
++    return { service: status, state, messages: parsedMessages, lastId };
++  } catch (error) {
++    lastError = diagnosticError(error);
++    return {
++      service: { ...status, connected: false, lastError },
++      state: null,
++      messages: [],
++      lastId: boundedSince
++    };
++  }
++}
++
++function actionFailure(error: unknown): LogicActionResult {
++  return {
++    ok: false,
++    error: error instanceof Error ? error.message : "编程助手请求失败。"
++  };
++}
++
++async function postAction(
++  path: string,
++  body?: Record<string, unknown>,
++  timeoutMs = 10_000
++): Promise<LogicActionResult> {
++  try {
++    const port = await findPort();
++    if (port === null) return { ok: false, error: "编程助手后台尚未连接。" };
++    const result = await requestJson<{
++      ok?: unknown;
++      reply?: unknown;
++      error?: unknown;
++    }>(
++      port,
++      path,
++      {
++        method: "POST",
++        headers: body ? { "Content-Type": "application/json" } : undefined,
++        body: body ? JSON.stringify(body) : undefined
++      },
++      timeoutMs
++    );
++    if (result.ok !== true) {
++      return {
++        ok: false,
++        error:
++          typeof result.error === "string" ? result.error : "编程助手拒绝了请求。"
++      };
++    }
++    return {
++      ok: true,
++      reply: typeof result.reply === "string" ? result.reply : undefined
++    };
++  } catch (error) {
++    return actionFailure(error);
++  }
++}
++
++export async function chatWithLogic(text: string): Promise<LogicActionResult> {
++  const content = text.trim();
++  if (!content) return { ok: false, error: "消息不能为空。" };
++  if (content.length > 6_000) {
++    return { ok: false, error: "单条消息不能超过 6000 个字符。" };
++  }
++  return postAction("/api/chat", { text: content }, 55_000);
++}
++
++export async function setLogicQuiet(quiet: boolean): Promise<LogicActionResult> {
++  return postAction(quiet ? "/api/quiet" : "/api/talk");
++}
++
++export async function stopLogicAssistant(): Promise<LogicActionResult> {
++  return postAction("/api/safeword");
++}
++
++export async function requestLogicAway(
++  reason: string
++): Promise<LogicActionResult> {
++  if (reason.length > 500) {
++    return { ok: false, error: "离开理由不能超过 500 个字符。" };
++  }
++  return postAction("/api/away", { reason: reason.trim() });
++}
++
++export async function returnFromLogicAway(): Promise<LogicActionResult> {
++  return postAction("/api/back");
++}
++
++export async function getLogicTruth(): Promise<LogicTruth | null> {
++  try {
++    const port = await findPort();
++    if (port === null) return null;
++    return logicTruthSchema.parse(
++      await requestJson<unknown>(port, "/api/truth", {}, 5_000)
++    );
++  } catch (error) {
++    lastError = diagnosticError(error);
++    return null;
++  }
++}
++
++export async function openLogicPanel(): Promise<void> {
++  const port = await findPort();
++  if (port === null) throw new Error("编程助手后台尚未连接。");
++  await shell.openExternal(`http://127.0.0.1:${port}/`);
++}
++
++export async function saveLogicRoot(rootPath: string): Promise<void> {
++  const value = rootPath.trim();
++  if (!isAbsolute(value)) throw new Error("编程助手路径必须是绝对路径。");
++  await access(join(value, "app.py"));
++  await access(join(value, "config.ini"));
++  await mkdir(app.getPath("userData"), { recursive: true });
++  await writeFile(
++    settingsPath(),
++    `${JSON.stringify({ rootPath: value }, null, 2)}\n`,
++    "utf8"
++  );
++  lastError = null;
++}
++
++export async function shutdownLogicService(): Promise<void> {
++  await stopOwnedProcess();
++}
++
++export async function logLogicDiagnostics(): Promise<string> {
++  return outputTail.slice(-4_000);
++}
+diff --git b/src/preload/index.ts a/src/preload/index.ts
+index ebe43fb..b7ebfab 100644
+--- b/src/preload/index.ts
++++ a/src/preload/index.ts
+@@ -1,4 +1,10 @@
+ import { contextBridge, ipcRenderer } from "electron";
++import type {
++  LogicActionResult,
++  LogicServiceStatus,
++  LogicSnapshot,
++  LogicTruth
++} from "../shared/logic";
+ import type {
+   QqApplyPlanResult,
+   QqAnalyzeResult,
+@@ -47,6 +53,7 @@ contextBridge.exposeInMainWorld("nexus", {
+         | "timetable"
+         | "ai"
+         | "forge"
++        | "logic"
+         | "qqTasks"
+     ) =>
+       ipcRenderer.invoke("studio:show", view) as Promise<void>,
+@@ -60,6 +67,7 @@ contextBridge.exposeInMainWorld("nexus", {
+           | "timetable"
+           | "ai"
+           | "forge"
++          | "logic"
+           | "qqTasks"
+       ) => void
+     ) =>
+@@ -111,6 +119,30 @@ contextBridge.exposeInMainWorld("nexus", {
+     reveal: (pluginId: string) =>
+       ipcRenderer.invoke("forge:reveal", pluginId) as Promise<void>
+   },
++  logic: {
++    status: () =>
++      ipcRenderer.invoke("logic:status") as Promise<LogicServiceStatus>,
++    start: () =>
++      ipcRenderer.invoke("logic:start") as Promise<LogicServiceStatus>,
++    snapshot: (since: number) =>
++      ipcRenderer.invoke("logic:snapshot", since) as Promise<LogicSnapshot>,
++    truth: () =>
++      ipcRenderer.invoke("logic:truth") as Promise<LogicTruth | null>,
++    chat: (text: string) =>
++      ipcRenderer.invoke("logic:chat", text) as Promise<LogicActionResult>,
++    setQuiet: (quiet: boolean) =>
++      ipcRenderer.invoke("logic:quiet", quiet) as Promise<LogicActionResult>,
++    safeword: () =>
++      ipcRenderer.invoke("logic:safeword") as Promise<LogicActionResult>,
++    away: (reason: string) =>
++      ipcRenderer.invoke("logic:away", reason) as Promise<LogicActionResult>,
++    back: () =>
++      ipcRenderer.invoke("logic:back") as Promise<LogicActionResult>,
++    openPanel: () =>
++      ipcRenderer.invoke("logic:open-panel") as Promise<void>,
++    saveRoot: (rootPath: string) =>
++      ipcRenderer.invoke("logic:save-root", rootPath) as Promise<void>
++  },
+   qqTasks: {
+     snapshot: () =>
+       ipcRenderer.invoke("qq-tasks:snapshot") as Promise<QqTaskSnapshot>,
+@@ -149,6 +181,7 @@ contextBridge.exposeInMainWorld("nexus", {
+           | "schedule"
+           | "ai"
+           | "forge"
++          | "logic"
+           | "qqTasks"
+       ) => void
+     ) =>
+diff --git b/src/renderer/App.tsx a/src/renderer/App.tsx
+index e3ddbe6..babb565 100644
+--- b/src/renderer/App.tsx
++++ a/src/renderer/App.tsx
+@@ -3,6 +3,7 @@ import {
+   CalendarDays,
+   Check,
+   ChevronDown,
++  Code2,
+   Download,
+   GraduationCap,
+   LayoutDashboard,
+@@ -41,6 +42,7 @@ import { TimetableView } from "./plugins/timetable/TimetableView";
+ import { WorkspaceTransition } from "./components/WorkspaceTransition";
+ import { AiView } from "./plugins/ai/AiView";
+ import { ForgeView } from "./plugins/forge/ForgeView";
++import { LogicView } from "./plugins/logic/LogicView";
+ import { QqTasksView } from "./plugins/qq-tasks/QqTasksView";
+ import { useLayoutStore } from "./lib/useLayoutStore";
+ import {
+@@ -60,6 +62,7 @@ function isStudioView(value: string | null): value is StudioView {
+     value === "timetable" ||
+     value === "ai" ||
+     value === "forge" ||
++    value === "logic" ||
+     value === "qqTasks"
+   );
+ }
+@@ -573,6 +576,14 @@ export function App() {
+             <WandSparkles size={13} />
+             插件
+           </button>
++          <button
++            type="button"
++            className={activeView === "logic" ? "is-active" : ""}
++            onClick={() => setActiveView("logic")}
++          >
++            <Code2 size={13} />
++            编程助手
++          </button>
+           <button
+             type="button"
+             className={activeView === "qqTasks" ? "is-active" : ""}
+@@ -794,6 +805,10 @@ export function App() {
+         <div className="plugin-host">
+           <ForgeView onPlaceWidget={placeForgeWidget} />
+         </div>
++      ) : activeView === "logic" ? (
++        <div className="plugin-host">
++          <LogicView onPlaceWidget={placeForgeWidget} />
++        </div>
+       ) : (
+         <div className="plugin-host">
+           <QqTasksView onPlaceWidget={placeForgeWidget} />
+diff --git b/src/renderer/lib/NexusDataContext.tsx a/src/renderer/lib/NexusDataContext.tsx
+index 3e96d7b..4b2c639 100644
+--- b/src/renderer/lib/NexusDataContext.tsx
++++ a/src/renderer/lib/NexusDataContext.tsx
+@@ -3,6 +3,7 @@ import {
+   useCallback,
+   useContext,
+   useEffect,
++  useRef,
+   useState,
+   type ReactNode
+ } from "react";
+@@ -20,6 +21,13 @@ import type {
+ } from "../../shared/domain";
+ import type { ForgePlugin } from "../../shared/forge";
+ import type { DataChangeKind } from "../../shared/bridge";
++import type {
++  LogicActionResult,
++  LogicMessage,
++  LogicServiceStatus,
++  LogicSnapshot,
++  LogicTruth
++} from "../../shared/logic";
+ import type {
+   QqApplyPlanResult,
+   QqAnalyzeResult,
+@@ -37,12 +45,16 @@ interface NexusDataContextValue {
+   notesSource: NotesSource | null;
+   loading: boolean;
+   lastAiReply: string | null;
++  logicSnapshot: LogicSnapshot | null;
++  logicMessages: LogicMessage[];
++  logicStatus: LogicServiceStatus | null;
+   qqTasks: QqTaskSnapshot | null;
+   refreshSchedule: () => Promise<void>;
+   refreshNotes: () => Promise<void>;
+   refreshAiSettings: () => Promise<void>;
+   refreshForgePlugins: () => Promise<void>;
+   refreshNotesSource: () => Promise<void>;
++  refreshLogic: () => Promise<void>;
+   refreshQqTasks: () => Promise<void>;
+   readNote: (id: string) => Promise<NoteDocument | null>;
+   saveNote: (input: NoteInput) => Promise<NoteDocument>;
+@@ -56,6 +68,15 @@ interface NexusDataContextValue {
+   deleteEvent: (id: string) => Promise<void>;
+   saveAiSettings: (input: AiSettingsInput) => Promise<AiSettings>;
+   chatWithAi: (input: AiChatInput) => Promise<AiChatResult>;
++  startLogicService: () => Promise<LogicServiceStatus>;
++  chatWithLogic: (text: string) => Promise<LogicActionResult>;
++  setLogicQuiet: (quiet: boolean) => Promise<LogicActionResult>;
++  stopLogicAssistant: () => Promise<LogicActionResult>;
++  requestLogicAway: (reason: string) => Promise<LogicActionResult>;
++  returnFromLogicAway: () => Promise<LogicActionResult>;
++  refreshLogicTruth: () => Promise<LogicTruth | null>;
++  openLogicPanel: () => Promise<void>;
++  saveLogicRoot: (rootPath: string) => Promise<void>;
+   saveQqTaskSettings: (
+     input: QqTasksSettingsInput
+   ) => Promise<QqTasksSettings>;
+@@ -81,7 +102,10 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+   const [notesSource, setNotesSource] = useState<NotesSource | null>(null);
+   const [loading, setLoading] = useState(true);
+   const [lastAiReply, setLastAiReply] = useState<string | null>(null);
++  const [logicSnapshot, setLogicSnapshot] = useState<LogicSnapshot | null>(null);
++  const [logicMessages, setLogicMessages] = useState<LogicMessage[]>([]);
+   const [qqTasks, setQqTasks] = useState<QqTaskSnapshot | null>(null);
++  const logicLastIdRef = useRef(0);
+ 
+   const refreshSchedule = useCallback(async () => {
+     if (!window.nexus?.schedule) return;
+@@ -108,6 +132,27 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+     setNotesSource(await window.nexus.notes.getSource());
+   }, []);
+ 
++  const refreshLogic = useCallback(async () => {
++    if (!window.nexus?.logic) return;
++    const snapshot = await window.nexus.logic.snapshot(logicLastIdRef.current);
++    setLogicSnapshot(snapshot);
++    if (!snapshot.service.connected) return;
++    if (snapshot.lastId < logicLastIdRef.current) {
++      setLogicMessages([]);
++      logicLastIdRef.current = 0;
++      return;
++    }
++    logicLastIdRef.current = snapshot.lastId;
++    if (snapshot.messages.length === 0) return;
++    setLogicMessages((current) => {
++      const known = new Set(current.map((message) => message.id));
++      const additions = snapshot.messages.filter((message) => !known.has(message.id));
++      return additions.length > 0
++        ? [...current, ...additions].slice(-160)
++        : current;
++    });
++  }, []);
++
+   const refreshQqTasks = useCallback(async () => {
+     if (!window.nexus?.qqTasks) return;
+     setQqTasks(await window.nexus.qqTasks.snapshot());
+@@ -121,6 +166,7 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+       refreshAiSettings(),
+       refreshForgePlugins(),
+       refreshNotesSource(),
++      refreshLogic(),
+       refreshQqTasks()
+     ])
+       .catch((error) => console.warn("Unable to load NEXUS data", error))
+@@ -134,6 +180,11 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+     const notesInterval = window.setInterval(() => {
+       void refreshNotes();
+     }, 15_000);
++    const logicInterval = window.setInterval(() => {
++      void refreshLogic().catch((error) => {
++        console.warn("Unable to refresh Logic Assistant", error);
++      });
++    }, 1_800);
+     const qqTasksInterval = window.setInterval(() => {
+       void refreshQqTasks().catch((error) => {
+         console.warn("Unable to refresh QQ tasks", error);
+@@ -147,6 +198,7 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+       if (kind === "schedule") void refreshSchedule();
+       if (kind === "ai") void refreshAiSettings();
+       if (kind === "forge") void refreshForgePlugins();
++      if (kind === "logic") void refreshLogic();
+       if (kind === "qqTasks") void refreshQqTasks();
+     });
+     const unsubscribeAiReply = window.nexus?.ai.onReply((text) => setLastAiReply(text));
+@@ -155,6 +207,7 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+       cancelled = true;
+       window.clearInterval(scheduleInterval);
+       window.clearInterval(notesInterval);
++      window.clearInterval(logicInterval);
+       window.clearInterval(qqTasksInterval);
+       unsubscribe?.();
+       unsubscribeAiReply?.();
+@@ -165,6 +218,7 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+     refreshNotes,
+     refreshNotesSource,
+     refreshSchedule,
++    refreshLogic,
+     refreshQqTasks
+   ]);
+ 
+@@ -261,6 +315,72 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+     return result;
+   }, []);
+ 
++  const startLogic = useCallback(async () => {
++    if (!window.nexus?.logic) throw new Error("编程助手服务不可用。");
++    const status = await window.nexus.logic.start();
++    await refreshLogic();
++    return status;
++  }, [refreshLogic]);
++
++  const chatWithLogic = useCallback(async (text: string) => {
++    if (!window.nexus?.logic) {
++      return { ok: false, error: "编程助手服务不可用。" } satisfies LogicActionResult;
++    }
++    const result = await window.nexus.logic.chat(text);
++    await refreshLogic();
++    return result;
++  }, [refreshLogic]);
++
++  const setLogicQuiet = useCallback(async (quiet: boolean) => {
++    if (!window.nexus?.logic) {
++      return { ok: false, error: "编程助手服务不可用。" } satisfies LogicActionResult;
++    }
++    const result = await window.nexus.logic.setQuiet(quiet);
++    await refreshLogic();
++    return result;
++  }, [refreshLogic]);
++
++  const stopLogicAssistant = useCallback(async () => {
++    if (!window.nexus?.logic) {
++      return { ok: false, error: "编程助手服务不可用。" } satisfies LogicActionResult;
++    }
++    const result = await window.nexus.logic.safeword();
++    await refreshLogic();
++    return result;
++  }, [refreshLogic]);
++
++  const requestLogicAway = useCallback(async (reason: string) => {
++    if (!window.nexus?.logic) {
++      return { ok: false, error: "编程助手服务不可用。" } satisfies LogicActionResult;
++    }
++    const result = await window.nexus.logic.away(reason);
++    await refreshLogic();
++    return result;
++  }, [refreshLogic]);
++
++  const returnFromLogicAway = useCallback(async () => {
++    if (!window.nexus?.logic) {
++      return { ok: false, error: "编程助手服务不可用。" } satisfies LogicActionResult;
++    }
++    const result = await window.nexus.logic.back();
++    await refreshLogic();
++    return result;
++  }, [refreshLogic]);
++
++  const refreshLogicTruth = useCallback(async () => {
++    return window.nexus?.logic.truth() ?? null;
++  }, []);
++
++  const openLogicPanel = useCallback(async () => {
++    await window.nexus?.logic.openPanel();
++  }, []);
++
++  const saveLogicRoot = useCallback(async (rootPath: string) => {
++    if (!window.nexus?.logic) throw new Error("编程助手服务不可用。");
++    await window.nexus.logic.saveRoot(rootPath);
++    await refreshLogic();
++  }, [refreshLogic]);
++
+   const saveQqTaskSettings = useCallback(
+     async (input: QqTasksSettingsInput) => {
+       if (!window.nexus?.qqTasks) throw new Error("QQ 事项助手服务不可用。");
+@@ -334,12 +454,16 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+         notesSource,
+         loading,
+         lastAiReply,
++        logicSnapshot,
++        logicMessages,
++        logicStatus: logicSnapshot?.service ?? null,
+         qqTasks,
+         refreshSchedule,
+         refreshNotes,
+         refreshAiSettings,
+         refreshForgePlugins,
+         refreshNotesSource,
++        refreshLogic,
+         refreshQqTasks,
+         readNote,
+         saveNote,
+@@ -353,6 +477,15 @@ export function NexusDataProvider({ children }: { children: ReactNode }) {
+         deleteEvent,
+         saveAiSettings: saveSettings,
+         chatWithAi: chat,
++        startLogicService: startLogic,
++        chatWithLogic,
++        setLogicQuiet,
++        stopLogicAssistant,
++        requestLogicAway,
++        returnFromLogicAway,
++        refreshLogicTruth,
++        openLogicPanel,
++        saveLogicRoot,
+         saveQqTaskSettings,
+         connectQqTasks: connectQq,
+         disconnectQqTasks: disconnectQq,
+diff --git b/src/renderer/plugins/logic/LogicView.tsx a/src/renderer/plugins/logic/LogicView.tsx
+new file mode 100644
+index 0000000..9664f03
+--- /dev/null
++++ a/src/renderer/plugins/logic/LogicView.tsx
+@@ -0,0 +1,431 @@
++import {
++  Activity,
++  AlertTriangle,
++  Code2,
++  DoorClosed,
++  DoorOpen,
++  ExternalLink,
++  LayoutTemplate,
++  MessageCircle,
++  Play,
++  RefreshCw,
++  Save,
++  Send,
++  ShieldCheck,
++  Volume2,
++  VolumeX
++} from "lucide-react";
++import {
++  useEffect,
++  useRef,
++  useState,
++  type FormEvent
++} from "react";
++import type { LogicActionResult, LogicTruth } from "../../../shared/logic";
++import { useNexusData } from "../../lib/NexusDataContext";
++
++interface LogicViewProps {
++  onPlaceWidget: (widgetId: string) => boolean;
++}
++
++export function LogicView({ onPlaceWidget }: LogicViewProps) {
++  const {
++    logicStatus,
++    logicSnapshot,
++    logicMessages,
++    chatWithLogic,
++    startLogicService,
++    setLogicQuiet,
++    stopLogicAssistant,
++    requestLogicAway,
++    returnFromLogicAway,
++    refreshLogic,
++    refreshLogicTruth,
++    openLogicPanel,
++    saveLogicRoot
++  } = useNexusData();
++  const [prompt, setPrompt] = useState("");
++  const [sending, setSending] = useState(false);
++  const [starting, setStarting] = useState(false);
++  const [quietBusy, setQuietBusy] = useState(false);
++  const [truth, setTruth] = useState<LogicTruth | null>(null);
++  const [truthLoading, setTruthLoading] = useState(false);
++  const [notice, setNotice] = useState<string | null>(null);
++  const [awayReason, setAwayReason] = useState("");
++  const [rootPath, setRootPath] = useState("");
++  const messagesEndRef = useRef<HTMLDivElement>(null);
++
++  const state = logicSnapshot?.state;
++  const connected = Boolean(logicStatus?.connected);
++  const visibleMessages = logicMessages.slice(-80);
++  const lastMessageId = visibleMessages.at(-1)?.id ?? 0;
++
++  useEffect(() => {
++    setRootPath(logicStatus?.rootPath ?? "");
++  }, [logicStatus?.rootPath]);
++
++  useEffect(() => {
++    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
++  }, [lastMessageId, sending]);
++
++  useEffect(() => {
++    if (!connected) {
++      setTruth(null);
++      return;
++    }
++    let cancelled = false;
++    setTruthLoading(true);
++    void refreshLogicTruth()
++      .then((value) => {
++        if (!cancelled) setTruth(value);
++      })
++      .finally(() => {
++        if (!cancelled) setTruthLoading(false);
++      });
++    return () => {
++      cancelled = true;
++    };
++  }, [connected, lastMessageId, refreshLogicTruth]);
++
++  useEffect(() => {
++    if (!notice) return;
++    const timer = window.setTimeout(() => setNotice(null), 3_000);
++    return () => window.clearTimeout(timer);
++  }, [notice]);
++
++  function reportResult(result: LogicActionResult, successText: string) {
++    if (result.ok) setNotice(successText);
++    else setNotice(result.error ?? "操作失败。");
++  }
++
++  async function startService() {
++    setStarting(true);
++    try {
++      await startLogicService();
++      setNotice("编程助手后台已连接。");
++    } catch (error) {
++      setNotice(error instanceof Error ? error.message : "后台启动失败。");
++    } finally {
++      setStarting(false);
++    }
++  }
++
++  async function send(event: FormEvent) {
++    event.preventDefault();
++    const text = prompt.trim();
++    if (!text || sending) return;
++    setPrompt("");
++    setSending(true);
++    try {
++      const result = await chatWithLogic(text);
++      if (!result.ok) setNotice(result.error ?? "发送失败。");
++    } catch (error) {
++      setNotice(error instanceof Error ? error.message : "发送失败。");
++    } finally {
++      setSending(false);
++    }
++  }
++
++  async function toggleQuiet() {
++    if (!state) return;
++    setQuietBusy(true);
++    try {
++      const result = await setLogicQuiet(Boolean(state.proactive));
++      reportResult(result, state.proactive ? "已切换为静默。" : "已恢复主动提醒。");
++    } finally {
++      setQuietBusy(false);
++    }
++  }
++
++  async function requestAwayOrReturn() {
++    if (state?.away) {
++      reportResult(await returnFromLogicAway(), "已登记返回。");
++      return;
++    }
++    reportResult(await requestLogicAway(awayReason), "离开申请已提交。");
++    setAwayReason("");
++  }
++
++  async function emergencyStop() {
++    const result = await stopLogicAssistant();
++    reportResult(result, "已归零。");
++    setSending(false);
++  }
++
++  async function refreshAll() {
++    await refreshLogic();
++    setTruth(await refreshLogicTruth());
++    setNotice("状态已刷新。");
++  }
++
++  async function saveRootPath() {
++    try {
++      await saveLogicRoot(rootPath);
++      setNotice("路径已保存，下次启动生效。");
++    } catch (error) {
++      setNotice(error instanceof Error ? error.message : "路径保存失败。");
++    }
++  }
++
++  return (
++    <main className="plugin-page logic-page">
++      <header className="plugin-page-header">
++        <div>
++          <span className="plugin-eyebrow">
++            <Code2 size={13} />
++            PROJECT COMPANION
++          </span>
++          <h1>编程助手</h1>
++        </div>
++        <div className="logic-header-actions">
++          <button
++            type="button"
++            className="plugin-secondary-button"
++            onClick={() => {
++              if (onPlaceWidget("logic-assistant.companion")) {
++                setNotice("编程助手已加入展开态画布。");
++              }
++            }}
++          >
++            <LayoutTemplate size={14} />
++            加入灵动岛
++          </button>
++          <button
++            type="button"
++            className="plugin-secondary-button"
++            disabled={!connected}
++            onClick={() => void openLogicPanel().catch((error) => setNotice(error.message))}
++          >
++            <ExternalLink size={14} />
++            原面板
++          </button>
++          <button
++            type="button"
++            className="plugin-secondary-button"
++            onClick={() => void refreshAll()}
++          >
++            <RefreshCw size={14} />
++            刷新
++          </button>
++        </div>
++      </header>
++
++      <section className={`logic-service-banner ${connected ? "is-online" : "is-offline"}`}>
++        <span className="logic-service-signal"><i /></span>
++        <div>
++          <strong>{connected ? "本地后台已连接" : "后台未连接"}</strong>
++          <p>
++            {connected
++              ? `${logicStatus?.managed ? "由 NEXUS 管理" : "检测到已运行实例"} · 127.0.0.1:${logicStatus?.port} · ${state?.backend || "未知后端"}`
++              : logicStatus?.lastError ||
++                "启动后会复用原工程的数据与配置，不会创建第二套记忆。"}
++          </p>
++        </div>
++        {connected ? (
++          <div className="logic-service-chips">
++            <span><i />{state?.proactive ? "主动提醒" : "静默"}</span>
++            <span>{state?.hotkey || "急停未配置"}</span>
++          </div>
++        ) : (
++          <button
++            type="button"
++            className="plugin-primary-button"
++            disabled={starting}
++            onClick={() => void startService()}
++          >
++            <Play size={14} />
++            {starting ? "正在启动…" : "启动后台"}
++          </button>
++        )}
++      </section>
++
++      <div className="logic-workspace">
++        <section className="logic-chat-panel">
++          <div className="logic-panel-heading">
++            <div>
++              <MessageCircle size={14} />
++              <span>对话流</span>
++            </div>
++            <small>{visibleMessages.length} 条本地上下文</small>
++          </div>
++
++          <div className="logic-message-list">
++            {visibleMessages.length === 0 ? (
++              <div className="logic-chat-empty">
++                <Code2 size={24} />
++                <strong>{connected ? "她在等你说第一句话。" : "连接后继续原来的关系。"}</strong>
++                <span>
++                  消息仅保存在原工程的内存面板；状态、记忆和审计仍写入原 data 目录。
++                </span>
++              </div>
++            ) : (
++              visibleMessages.map((message) => (
++                <article
++                  key={`${message.id}-${message.ts}`}
++                  className={`logic-message logic-message--${message.who}`}
++                >
++                  <span className="logic-message-role">
++                    {message.who === "logic" ? "逻辑" : message.who === "you" ? "你" : "系统"}
++                    <time>{message.time}</time>
++                  </span>
++                  <p>{message.text}</p>
++                  {message.exec ? (
++                    <small className={`logic-exec logic-exec--${message.exec_kind || "notice"}`}>
++                      {message.exec}
++                    </small>
++                  ) : null}
++                </article>
++              ))
++            )}
++            {sending ? (
++              <article className="logic-message logic-message--logic logic-message--typing">
++                <span className="logic-message-role">逻辑</span>
++                <p><i /><i /><i /></p>
++              </article>
++            ) : null}
++            <div ref={messagesEndRef} />
++          </div>
++
++          <form className="logic-composer" onSubmit={(event) => void send(event)}>
++            <textarea
++              value={prompt}
++              disabled={!connected || sending}
++              placeholder={connected ? "跟她说点什么…  Enter 发送，Shift + Enter 换行" : "请先启动本地后台"}
++              onChange={(event) => setPrompt(event.target.value)}
++              onKeyDown={(event) => {
++                if (event.key === "Enter" && !event.shiftKey) {
++                  event.preventDefault();
++                  event.currentTarget.form?.requestSubmit();
++                }
++              }}
++            />
++            <button
++              type="submit"
++              className="logic-send-button"
++              disabled={!connected || sending || !prompt.trim()}
++              aria-label="发送"
++            >
++              <Send size={15} />
++            </button>
++          </form>
++        </section>
++
++        <aside className="logic-side-panel">
++          <section className="logic-card logic-now-card">
++            <div className="logic-card-heading">
++              <span>当前状态</span>
++              <Activity size={14} />
++            </div>
++            <div className="logic-state-title">
++              <span className={state?.attitude && state.attitude >= 2 ? "is-warm" : ""}>
++                {state?.attitude_name || (connected ? "读取中" : "未连接")}
++              </span>
++              <strong>{state?.address || "—"}</strong>
++            </div>
++            <p>{state?.attitude_reason || "没有新的状态说明。"}</p>
++            <div className="logic-state-grid">
++              <div><span>关系</span><strong>{state?.affinity ?? "—"}</strong></div>
++              <div><span>心情</span><strong>{state?.mood_word || "—"}</strong></div>
++              <div><span>今日</span><strong>{state ? `${state.budget_used}/${state.budget_total}` : "—"}</strong></div>
++              <div><span>设备</span><strong>{state?.physical ? "已连接" : "模拟器"}</strong></div>
++            </div>
++          </section>
++
++          <section className="logic-card">
++            <div className="logic-card-heading">
++              <span>快捷控制</span>
++              <ShieldCheck size={14} />
++            </div>
++            <div className="logic-control-grid">
++              <button
++                type="button"
++                disabled={!connected || quietBusy}
++                onClick={() => void toggleQuiet()}
++              >
++                {state?.proactive ? <VolumeX size={14} /> : <Volume2 size={14} />}
++                {state?.proactive ? "静默" : "恢复"}
++              </button>
++              <button
++                type="button"
++                disabled={!connected}
++                onClick={() => void requestAwayOrReturn()}
++              >
++                {state?.away ? <DoorOpen size={14} /> : <DoorClosed size={14} />}
++                {state?.away ? "我回来了" : "申请离开"}
++              </button>
++            </div>
++            {!state?.away ? (
++              <div className="logic-away-row">
++                <input
++                  value={awayReason}
++                  disabled={!connected}
++                  placeholder="离开理由，可带分钟数"
++                  maxLength={500}
++                  onChange={(event) => setAwayReason(event.target.value)}
++                />
++              </div>
++            ) : (
++              <p className="logic-away-note">
++                已离开：{state.away_reason || "未填写"} · 剩余 {Math.max(0, state.away_left)} 分钟
++              </p>
++            )}
++            <button
++              type="button"
++              className="logic-emergency-button"
++              disabled={!connected}
++              onClick={() => void emergencyStop()}
++            >
++              <AlertTriangle size={14} />
++              立即归零
++            </button>
++          </section>
++
++          <section className="logic-card logic-truth-card">
++            <div className="logic-card-heading">
++              <span>真实状态与审计</span>
++              {truthLoading ? <RefreshCw size={13} className="is-spinning" /> : <ShieldCheck size={14} />}
++            </div>
++            {truth ? (
++              <>
++                <div className="logic-truth-strip">
++                  <span>L1 强度 <b>{truth.fuse[0]}</b></span>
++                  <span>软上限 <b>{truth.soft[0]}</b></span>
++                  <span>撬锁 <b>{truth.picklock_used}/{truth.picklock_quota}</b></span>
++                </div>
++                <div className="logic-audit-list">
++                  {truth.log.slice(-8).reverse().map((entry, index) => (
++                    <div key={`${entry.time}-${entry.action}-${index}`}>
++                      <time>{entry.time}</time>
++                      <strong>{entry.action}</strong>
++                      <span>{entry.detail || "—"}</span>
++                    </div>
++                  ))}
++                </div>
++              </>
++            ) : (
++              <p className="logic-card-empty">连接后台后显示只追加的审计记录。</p>
++            )}
++          </section>
++
++          <section className="logic-card logic-source-card">
++            <div className="logic-card-heading">
++              <span>本地工程</span>
++              <Code2 size={14} />
++            </div>
++            <input
++              value={rootPath}
++              onChange={(event) => setRootPath(event.target.value)}
++              spellCheck={false}
++            />
++            <button type="button" onClick={() => void saveRootPath()}>
++              <Save size={13} />
++              保存路径
++            </button>
++          </section>
++        </aside>
++      </div>
++
++      {notice ? <div className="logic-notice" role="status">{notice}</div> : null}
++    </main>
++  );
++}
+diff --git b/src/renderer/plugins/logic/LogicWidget.tsx a/src/renderer/plugins/logic/LogicWidget.tsx
+new file mode 100644
+index 0000000..0528414
+--- /dev/null
++++ a/src/renderer/plugins/logic/LogicWidget.tsx
+@@ -0,0 +1,89 @@
++import { Activity, ArrowUpRight, Code2 } from "lucide-react";
++import type { WidgetViewProps } from "../../plugin-api";
++import { Typography } from "../../components/Typography";
++import { useNexusData } from "../../lib/NexusDataContext";
++
++export function LogicWidget({ surface, typography, editing }: WidgetViewProps) {
++  const { logicStatus, logicSnapshot, logicMessages } = useNexusData();
++  const connected = Boolean(logicStatus?.connected);
++  const state = logicSnapshot?.state;
++  const latest = [...logicMessages]
++    .reverse()
++    .find((message) => message.who === "logic" && message.text.trim());
++
++  if (surface === "compact") {
++    return (
++      <div
++        className={`logic-widget logic-widget--compact ${connected ? "is-online" : "is-offline"}`}
++        aria-label={connected ? "编程助手已连接" : "编程助手未连接"}
++      >
++        <span className="logic-signal" />
++        <Code2 size={13} />
++        <Typography slot="logic.compact.label" typography={typography}>
++          逻辑
++        </Typography>
++      </div>
++    );
++  }
++
++  return (
++    <article className={`logic-widget logic-widget--expanded ${connected ? "is-online" : "is-offline"}`}>
++      <header className="logic-widget-header">
++        <span className="logic-widget-mark">
++          <Code2 size={15} />
++        </span>
++        <div>
++          <Typography slot="logic.eyebrow" typography={typography} className="eyebrow">
++            PROJECT COMPANION · {connected ? "LIVE" : "OFFLINE"}
++          </Typography>
++          <Typography as="h3" slot="logic.title" typography={typography}>
++            {connected ? state?.attitude_name || "她在看着你" : "连接编程助手"}
++          </Typography>
++        </div>
++        <span className={`logic-live-pill ${connected ? "is-live" : ""}`}>
++          <i />
++          {connected ? "在线" : "未连接"}
++        </span>
++      </header>
++
++      <Typography as="p" slot="logic.body" typography={typography} className="logic-widget-quote">
++        {latest?.text.replace(/\s+/g, " ").trim().slice(0, 220) ||
++          (connected
++            ? "后台已连接。她会继续监听文件、编译与工作状态。"
++            : "启动原工程后台，在 NEXUS 内继续对话与查看真实状态。")}
++      </Typography>
++
++      <div className="logic-widget-metrics">
++        <span>
++          <Activity size={11} />
++          <Typography slot="logic.metric1" typography={typography}>
++            {connected ? state?.mood_word || "心情未知" : "本地服务"}
++          </Typography>
++        </span>
++        <span>
++          <Typography slot="logic.metric2" typography={typography}>
++            {connected ? `关系 ${state?.affinity ?? 0}` : logicStatus?.lastError ? "需要处理" : "可启动"}
++          </Typography>
++        </span>
++        <span>
++          <Typography slot="logic.metric3" typography={typography}>
++            {connected ? `今日 ${state?.budget_used ?? 0}/${state?.budget_total ?? 0}` : "原数据保留"}
++          </Typography>
++        </span>
++      </div>
++
++      <button
++        type="button"
++        className="widget-link logic-widget-action"
++        onClick={() => {
++          if (!editing) void window.nexus?.studio.show("logic");
++        }}
++      >
++        <Typography slot="logic.action" typography={typography}>
++          {connected ? "打开工作台" : "查看并启动"}
++        </Typography>
++        <ArrowUpRight size={12} />
++      </button>
++    </article>
++  );
++}
+diff --git b/src/renderer/plugins/logic/index.tsx a/src/renderer/plugins/logic/index.tsx
+new file mode 100644
+index 0000000..4c298c5
+--- /dev/null
++++ a/src/renderer/plugins/logic/index.tsx
+@@ -0,0 +1,95 @@
++import { Code2 } from "lucide-react";
++import type { NexusPlugin } from "../../plugin-api";
++import { LogicWidget } from "./LogicWidget";
++
++export const logicPlugin: NexusPlugin = {
++  manifest: {
++    id: "logic-assistant",
++    name: "编程助手",
++    version: "0.1.0",
++    description: "把原“逻辑”编程陪伴助手接入 NEXUS，保留本地状态、记忆与审计。",
++    builtin: true
++  },
++  widgets: [
++    {
++      id: "logic-assistant.companion",
++      pluginId: "logic-assistant",
++      name: "编程助手",
++      description: "显示后台连接、关系状态、心情和最近一句回应。",
++      icon: Code2,
++      surfaces: {
++        compact: {
++          defaultW: 64,
++          defaultH: 36,
++          minW: 52,
++          minH: 30,
++          maxW: 92,
++          maxH: 48
++        },
++        expanded: {
++          defaultW: 394,
++          defaultH: 214,
++          minW: 280,
++          minH: 180,
++          maxW: 540,
++          maxH: 280
++        }
++      },
++      typographySlots: {
++        compact: [
++          {
++            id: "logic.compact.label",
++            label: "助手标识",
++            defaultFontSize: 12,
++            defaultFontWeight: 700
++          }
++        ],
++        expanded: [
++          {
++            id: "logic.eyebrow",
++            label: "助手标签",
++            defaultFontSize: 10.5,
++            defaultFontWeight: 700
++          },
++          {
++            id: "logic.title",
++            label: "当前状态",
++            defaultFontSize: 17,
++            defaultFontWeight: 700
++          },
++          {
++            id: "logic.body",
++            label: "最近回应",
++            defaultFontSize: 13,
++            defaultFontWeight: 500
++          },
++          {
++            id: "logic.metric1",
++            label: "指标一",
++            defaultFontSize: 11,
++            defaultFontWeight: 650
++          },
++          {
++            id: "logic.metric2",
++            label: "指标二",
++            defaultFontSize: 11,
++            defaultFontWeight: 650
++          },
++          {
++            id: "logic.metric3",
++            label: "指标三",
++            defaultFontSize: 11,
++            defaultFontWeight: 650
++          },
++          {
++            id: "logic.action",
++            label: "打开工作台",
++            defaultFontSize: 12,
++            defaultFontWeight: 700
++          }
++        ]
++      },
++      render: LogicWidget
++    }
++  ]
++};
+diff --git b/src/renderer/plugins/registry.ts a/src/renderer/plugins/registry.ts
+index afe011b..25e90db 100644
+--- b/src/renderer/plugins/registry.ts
++++ a/src/renderer/plugins/registry.ts
+@@ -6,6 +6,7 @@ import { corePlugin } from "./core";
+ import { forgePlugin } from "./forge";
+ import { forgeWidgetDefinitions } from "./forge/runtime";
+ import { islandPlugin } from "./island";
++import { logicPlugin } from "./logic";
+ import { notesPlugin } from "./notes";
+ import { qqTasksPlugin } from "./qq-tasks";
+ import { storePlugin } from "./store";
+@@ -18,6 +19,7 @@ export const plugins: NexusPlugin[] = [
+   timetablePlugin,
+   notesPlugin,
+   aiPlugin,
++  logicPlugin,
+   qqTasksPlugin,
+   forgePlugin,
+   studioPlugin,
+diff --git b/src/renderer/styles.css a/src/renderer/styles.css
+index df26f2c..fa1aeca 100644
+--- b/src/renderer/styles.css
++++ a/src/renderer/styles.css
+@@ -4328,7 +4328,859 @@ button.widget-link {
+   }
+ }
+ 
++/* Logic Assistant plugin */
++
++.logic-widget {
++  --logic-ink: rgb(48, 48, 48);
++  color: var(--logic-ink);
++}
++
++.logic-widget--compact {
++  height: 100%;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  gap: 5px;
++  padding: 0 10px;
++  border: 1px solid rgba(59, 59, 59, 0.08);
++  border-radius: 13px;
++  background:
++    linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(241, 241, 241, 0.5));
++}
++
++.logic-widget--compact svg {
++  flex: 0 0 auto;
++  color: rgb(75, 75, 75);
++}
++
++.logic-widget--compact [data-type-slot] {
++  font-size: 12px;
++  font-weight: 700;
++}
++
++.logic-signal {
++  width: 5px;
++  height: 5px;
++  flex: 0 0 auto;
++  border-radius: 50%;
++  background: rgb(184, 184, 184);
++}
++
++.logic-widget.is-online .logic-signal {
++  background: rgb(135, 135, 135);
++  box-shadow: 0 0 0 3px rgba(24, 24, 24, 0.06);
++}
++
++.logic-widget--expanded {
++  height: 100%;
++  display: flex;
++  flex-direction: column;
++  padding: 14px 15px 12px;
++  border: 1px solid rgba(49, 49, 49, 0.07);
++  border-radius: 17px;
++  background:
++    radial-gradient(circle at 91% 5%, rgba(24, 24, 24, 0.06), transparent 35%),
++    linear-gradient(145deg, rgba(255, 255, 255, 0.8), rgba(247, 247, 247, 0.62));
++  box-shadow:
++    0 12px 30px rgba(51, 51, 51, 0.055),
++    inset 0 1px 0 rgba(255, 255, 255, 0.9);
++}
++
++.logic-widget--expanded.is-offline {
++  background:
++    radial-gradient(circle at 91% 5%, rgba(24, 24, 24, 0.06), transparent 35%),
++    linear-gradient(145deg, rgba(255, 255, 255, 0.8), rgba(246, 246, 246, 0.62));
++}
++
++.logic-widget-header {
++  display: flex;
++  align-items: flex-start;
++  gap: 9px;
++}
++
++.logic-widget-mark {
++  width: 30px;
++  height: 30px;
++  display: grid;
++  place-items: center;
++  flex: 0 0 auto;
++  border: 1px solid rgba(89, 89, 89, 0.09);
++  border-radius: 9px;
++  color: rgb(75, 75, 75);
++  background: rgba(24, 24, 24, 0.06);
++}
++
++.logic-widget-header > div {
++  min-width: 0;
++  flex: 1;
++}
++
++.logic-widget-header .eyebrow {
++  color: rgba(85, 85, 85, 0.6);
++  font-family: var(--mono);
++  font-size: 10.5px;
++  font-weight: 700;
++  letter-spacing: 0.08em;
++}
++
++.logic-widget-header h3 {
++  overflow: hidden;
++  margin: 3px 0 0;
++  font-size: 17px;
++  line-height: 1.2;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.logic-live-pill {
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++  flex: 0 0 auto;
++  padding: 3px 7px;
++  border-radius: 99px;
++  color: rgba(59, 59, 59, 0.5);
++  background: rgba(59, 59, 59, 0.055);
++  font-family: var(--mono);
++  font-size: 9px;
++  font-weight: 700;
++}
++
++.logic-live-pill i {
++  width: 4px;
++  height: 4px;
++  border-radius: 50%;
++  background: currentColor;
++}
++
++.logic-live-pill.is-live {
++  color: rgb(75, 75, 75);
++  background: rgba(24, 24, 24, 0.06);
++}
++
++.logic-widget-quote {
++  display: -webkit-box;
++  overflow: hidden;
++  height: 41px;
++  flex: 0 0 auto;
++  margin: 10px 0 8px;
++  color: rgba(45, 45, 45, 0.67);
++  font-size: 13px;
++  font-weight: 500;
++  line-height: 1.55;
++  -webkit-box-orient: vertical;
++  -webkit-line-clamp: 2;
++}
++
++.logic-widget-metrics {
++  display: flex;
++  align-items: center;
++  gap: 5px;
++  flex-wrap: wrap;
++}
++
++.logic-widget-metrics > span {
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++  padding: 5px 8px;
++  border: 1px solid rgba(53, 53, 53, 0.055);
++  border-radius: 99px;
++  color: rgba(49, 49, 49, 0.58);
++  background: rgba(255, 255, 255, 0.5);
++  font-size: 11px;
++  font-weight: 600;
++}
++
++.logic-widget-metrics svg {
++  color: rgb(75, 75, 75);
++}
++
++.logic-widget-action {
++  margin-top: auto;
++  padding: 0;
++  color: rgb(75, 75, 75);
++  font-size: 12px;
++}
++
++.logic-page {
++  gap: 12px;
++}
++
++.logic-page .plugin-eyebrow {
++  font-size: 10.5px;
++}
++
++.logic-page .plugin-page-header h1 {
++  font-size: 32px;
++}
++
++.logic-page .plugin-page-header p {
++  max-width: 820px;
++  font-size: 13px;
++  line-height: 1.65;
++}
++
++.logic-page .plugin-primary-button,
++.logic-page .plugin-secondary-button {
++  min-height: 38px;
++  padding-inline: 14px;
++  font-size: 12px;
++}
++
++.logic-header-actions {
++  display: flex;
++  align-items: center;
++  justify-content: flex-end;
++  gap: 6px;
++  flex-wrap: wrap;
++}
++
++.logic-service-banner {
++  min-height: 64px;
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  flex: 0 0 auto;
++  padding: 11px 15px;
++  border: 1px solid rgba(35, 35, 35, 0.065);
++  border-radius: 13px;
++  background: rgba(255, 255, 255, 0.56);
++}
++
++.logic-service-banner.is-online {
++  border-color: rgba(var(--accent-rgb), 0.09);
++  background:
++    linear-gradient(90deg, rgba(24, 24, 24, 0.06), rgba(255, 255, 255, 0.61));
++}
++
++.logic-service-signal {
++  width: 26px;
++  height: 26px;
++  display: grid;
++  place-items: center;
++  flex: 0 0 auto;
++  border-radius: 9px;
++  background: rgba(56, 56, 56, 0.05);
++}
++
++.logic-service-signal i {
++  width: 7px;
++  height: 7px;
++  border-radius: 50%;
++  background: rgb(156, 156, 156);
++}
++
++.logic-service-banner.is-online .logic-service-signal {
++  background: rgba(24, 24, 24, 0.06);
++}
++
++.logic-service-banner.is-online .logic-service-signal i {
++  background: rgb(126, 126, 126);
++  box-shadow: 0 0 0 4px rgba(24, 24, 24, 0.06);
++}
++
++.logic-service-banner > div:nth-child(2) {
++  min-width: 0;
++  flex: 1;
++}
++
++.logic-service-banner strong {
++  display: block;
++  color: rgba(36, 36, 36, 0.78);
++  font-size: 13px;
++  font-weight: 700;
++}
++
++.logic-service-banner p {
++  overflow: hidden;
++  margin: 3px 0 0;
++  color: rgba(44, 44, 44, 0.48);
++  font-family: var(--mono);
++  font-size: 11.5px;
++  line-height: 1.45;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.logic-service-chips {
++  display: flex;
++  gap: 5px;
++  flex-wrap: wrap;
++}
++
++.logic-service-chips span {
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
++  padding: 5px 9px;
++  border: 1px solid rgba(55, 55, 55, 0.055);
++  border-radius: 99px;
++  color: rgba(49, 49, 49, 0.52);
++  background: rgba(255, 255, 255, 0.54);
++  font-family: var(--mono);
++  font-size: 10.5px;
++  font-weight: 650;
++}
++
++.logic-service-chips i {
++  width: 4px;
++  height: 4px;
++  border-radius: 50%;
++  background: rgb(126, 126, 126);
++}
++
++.logic-workspace {
++  min-height: 0;
++  flex: 1;
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) 356px;
++  gap: 11px;
++  overflow: hidden;
++}
++
++.logic-chat-panel,
++.logic-side-panel {
++  min-width: 0;
++  min-height: 0;
++}
++
++.logic-chat-panel {
++  display: flex;
++  flex-direction: column;
++  overflow: hidden;
++  border: 1px solid rgba(32, 32, 32, 0.07);
++  border-radius: 16px;
++  background:
++    linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(252, 252, 252, 0.64));
++  box-shadow: 0 14px 34px rgba(43, 43, 43, 0.045);
++}
++
++.logic-panel-heading,
++.logic-card-heading {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 8px;
++}
++
++.logic-panel-heading {
++  flex: 0 0 auto;
++  padding: 14px 16px 12px;
++  border-bottom: 1px solid rgba(32, 32, 32, 0.055);
++}
++
++.logic-panel-heading > div {
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  color: rgba(38, 38, 38, 0.72);
++  font-size: 13px;
++  font-weight: 700;
++}
++
++.logic-panel-heading svg {
++  color: rgb(75, 75, 75);
++}
++
++.logic-panel-heading small {
++  color: rgba(45, 45, 45, 0.36);
++  font-family: var(--mono);
++  font-size: 10px;
++}
++
++.logic-message-list {
++  min-height: 0;
++  flex: 1;
++  overflow-y: auto;
++  padding: 18px 18px 14px;
++}
++
++.logic-chat-empty {
++  min-height: 100%;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  flex-direction: column;
++  gap: 7px;
++  padding: 30px;
++  color: rgba(45, 45, 45, 0.43);
++  text-align: center;
++}
++
++.logic-chat-empty svg {
++  color: rgba(85, 85, 85, 0.38);
++}
++
++.logic-chat-empty strong {
++  color: rgba(41, 41, 41, 0.62);
++  font-size: 14px;
++  font-weight: 650;
++}
++
++.logic-chat-empty span {
++  max-width: 430px;
++  font-size: 12.5px;
++  line-height: 1.6;
++}
++
++.logic-message {
++  max-width: min(86%, 720px);
++  margin-bottom: 15px;
++}
++
++.logic-message--you {
++  margin-left: auto;
++}
++
++.logic-message--system {
++  max-width: 100%;
++  margin: 7px auto 12px;
++  text-align: center;
++}
++
++.logic-message-role {
++  display: flex;
++  align-items: center;
++  gap: 7px;
++  margin: 0 6px 6px;
++  color: rgba(43, 43, 43, 0.42);
++  font-family: var(--mono);
++  font-size: 10.5px;
++  font-weight: 700;
++  letter-spacing: 0.05em;
++}
++
++.logic-message--you .logic-message-role {
++  justify-content: flex-end;
++}
++
++.logic-message-role time {
++  color: rgba(43, 43, 43, 0.27);
++  font-weight: 500;
++}
++
++.logic-message p {
++  margin: 0;
++  padding: 12px 14px;
++  border: 1px solid rgba(32, 32, 32, 0.055);
++  border-radius: 5px 14px 14px 14px;
++  color: rgba(33, 33, 33, 0.83);
++  background: rgba(255, 255, 255, 0.73);
++  font-size: 14px;
++  font-weight: 500;
++  line-height: 1.7;
++  overflow-wrap: anywhere;
++  white-space: pre-wrap;
++}
++
++.logic-message--you p {
++  border-color: rgba(106, 106, 106, 0.08);
++  border-radius: 14px 5px 14px 14px;
++  color: rgba(51, 51, 51, 0.9);
++  background: rgba(24, 24, 24, 0.06);
++}
++
++.logic-message--system p {
++  padding: 0;
++  border: 0;
++  color: rgba(45, 45, 45, 0.42);
++  background: transparent;
++  font-size: 12px;
++}
++
++.logic-exec {
++  display: inline-block;
++  margin: 4px 0 0 7px;
++  padding: 4px 8px;
++  border-radius: 99px;
++  color: rgb(75, 75, 75);
++  background: rgba(24, 24, 24, 0.06);
++  font-family: var(--mono);
++  font-size: 10px;
++  font-weight: 650;
++}
++
++.logic-exec--reward {
++  color: rgb(75, 75, 75);
++  background: rgba(24, 24, 24, 0.06);
++}
++
++.logic-exec--picklock {
++  color: rgb(75, 75, 75);
++  background: rgba(24, 24, 24, 0.06);
++}
++
++.logic-message--typing p {
++  display: flex;
++  align-items: center;
++  gap: 4px;
++  min-height: 35px;
++}
++
++.logic-message--typing p i {
++  width: 4px;
++  height: 4px;
++  border-radius: 50%;
++  background: rgba(101, 101, 101, 0.55);
++  animation: logic-typing 1.1s ease-in-out infinite;
++}
++
++.logic-message--typing p i:nth-child(2) {
++  animation-delay: 140ms;
++}
++
++.logic-message--typing p i:nth-child(3) {
++  animation-delay: 280ms;
++}
++
++@keyframes logic-typing {
++  0%,
++  70%,
++  100% {
++    opacity: 0.25;
++    transform: translateY(0);
++  }
++  35% {
++    opacity: 1;
++    transform: translateY(-2px);
++  }
++}
++
++.logic-composer {
++  display: flex;
++  align-items: flex-end;
++  gap: 8px;
++  flex: 0 0 auto;
++  padding: 12px 14px 14px;
++  border-top: 1px solid rgba(32, 32, 32, 0.055);
++}
++
++.logic-composer textarea {
++  min-height: 50px;
++  max-height: 132px;
++  flex: 1;
++  resize: vertical;
++  padding: 12px 13px;
++  border: 1px solid rgba(42, 42, 42, 0.075);
++  border-radius: 11px;
++  outline: none;
++  color: rgba(35, 35, 35, 0.82);
++  background: rgba(255, 255, 255, 0.73);
++  font: inherit;
++  font-size: 13px;
++  line-height: 1.5;
++}
++
++.logic-composer textarea:focus {
++  border-color: rgba(var(--accent-rgb), 0.25);
++  box-shadow: 0 0 0 3px rgba(24, 24, 24, 0.06);
++}
++
++.logic-send-button {
++  width: 44px;
++  height: 44px;
++  display: grid;
++  place-items: center;
++  flex: 0 0 auto;
++  border: 1px solid rgba(86, 86, 86, 0.12);
++  border-radius: 11px;
++  color: #ffffff;
++  background: rgb(96, 96, 96);
++  cursor: pointer;
++}
++
++.logic-send-button:disabled {
++  opacity: 0.35;
++  cursor: default;
++}
++
++.logic-side-panel {
++  overflow-y: auto;
++  padding-right: 2px;
++}
++
++.logic-card {
++  margin-bottom: 10px;
++  padding: 13px 14px;
++  border: 1px solid rgba(32, 32, 32, 0.065);
++  border-radius: 13px;
++  background: rgba(255, 255, 255, 0.61);
++  box-shadow: 0 8px 22px rgba(41, 41, 41, 0.025);
++}
++
++.logic-card-heading {
++  color: rgba(40, 40, 40, 0.7);
++  font-size: 12px;
++  font-weight: 700;
++}
++
++.logic-card-heading svg {
++  color: rgb(75, 75, 75);
++}
++
++.logic-card-heading .is-spinning {
++  animation: save-spin 700ms linear infinite;
++}
++
++.logic-now-card {
++  background:
++    radial-gradient(circle at 90% 0%, rgba(24, 24, 24, 0.06), transparent 42%),
++    rgba(255, 255, 255, 0.66);
++}
++
++.logic-state-title {
++  display: flex;
++  align-items: flex-end;
++  justify-content: space-between;
++  gap: 8px;
++  margin-top: 13px;
++}
++
++.logic-state-title span {
++  color: rgb(75, 75, 75);
++  font-size: 23px;
++  font-weight: 750;
++  letter-spacing: -0.03em;
++}
++
++.logic-state-title span.is-warm {
++  color: rgb(75, 75, 75);
++}
++
++.logic-state-title strong {
++  color: rgba(42, 42, 42, 0.46);
++  font-family: var(--mono);
++  font-size: 11px;
++  font-weight: 650;
++}
++
++.logic-now-card > p {
++  min-height: 34px;
++  margin: 7px 0 12px;
++  color: rgba(43, 43, 43, 0.48);
++  font-size: 11.5px;
++  line-height: 1.55;
++}
++
++.logic-state-grid {
++  display: grid;
++  grid-template-columns: repeat(2, 1fr);
++  gap: 7px;
++}
++
++.logic-state-grid > div {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 6px;
++  padding: 8px 9px;
++  border-radius: 8px;
++  background: rgba(255, 255, 255, 0.5);
++}
++
++.logic-state-grid span {
++  color: rgba(44, 44, 44, 0.4);
++  font-size: 10.5px;
++}
++
++.logic-state-grid strong {
++  color: rgba(45, 45, 45, 0.69);
++  font-family: var(--mono);
++  font-size: 12px;
++  font-weight: 700;
++}
++
++.logic-control-grid {
++  display: grid;
++  grid-template-columns: repeat(2, 1fr);
++  gap: 7px;
++  margin-top: 11px;
++}
++
++.logic-control-grid button,
++.logic-source-card button {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  gap: 6px;
++  border: 1px solid rgba(41, 41, 41, 0.065);
++  color: rgba(44, 44, 44, 0.65);
++  background: rgba(250, 250, 250, 0.86);
++  font: inherit;
++  font-size: 12px;
++  font-weight: 650;
++  cursor: pointer;
++}
++
++.logic-control-grid button {
++  height: 36px;
++  border-radius: 8px;
++}
++
++.logic-control-grid button:hover,
++.logic-source-card button:hover {
++  color: rgb(75, 75, 75);
++  background: rgba(255, 255, 255, 0.95);
++}
++
++.logic-control-grid button:disabled {
++  opacity: 0.45;
++  cursor: default;
++}
++
++.logic-away-row,
++.logic-source-card input {
++  margin-top: 6px;
++}
++
++.logic-away-row input,
++.logic-source-card input {
++  width: 100%;
++  height: 36px;
++  padding: 0 10px;
++  border: 1px solid rgba(41, 41, 41, 0.065);
++  border-radius: 8px;
++  outline: none;
++  color: rgba(40, 40, 40, 0.72);
++  background: rgba(255, 255, 255, 0.65);
++  font: inherit;
++  font-size: 11.5px;
++}
++
++.logic-away-row input:focus,
++.logic-source-card input:focus {
++  border-color: rgba(var(--accent-rgb), 0.2);
++}
++
++.logic-away-note,
++.logic-card-empty {
++  margin: 9px 0 3px;
++  color: rgba(44, 44, 44, 0.43);
++  font-size: 11px;
++  line-height: 1.55;
++}
++
++.logic-emergency-button {
++  width: 100%;
++  height: 36px;
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  gap: 5px;
++  margin-top: 8px;
++  border: 1px solid rgba(169, 68, 60, 0.1);
++  border-radius: 8px;
++  color: #9a4b45;
++  background: rgba(184, 77, 69, 0.055);
++  font: inherit;
++  font-size: 12px;
++  font-weight: 700;
++  cursor: pointer;
++}
++
++.logic-emergency-button:hover {
++  color: #873d37;
++  background: rgba(184, 77, 69, 0.09);
++}
++
++.logic-emergency-button:disabled {
++  opacity: 0.4;
++  cursor: default;
++}
++
++.logic-truth-strip {
++  display: flex;
++  gap: 6px;
++  margin-top: 11px;
++}
++
++.logic-truth-strip span {
++  flex: 1;
++  padding: 7px 5px;
++  border-radius: 7px;
++  color: rgba(47, 47, 47, 0.4);
++  background: rgba(55, 55, 55, 0.035);
++  font-size: 11px;
++  text-align: center;
++}
++
++.logic-truth-strip b {
++  color: rgba(51, 51, 51, 0.69);
++  font-family: var(--mono);
++}
++
++.logic-audit-list {
++  max-height: 190px;
++  overflow-y: auto;
++  margin-top: 7px;
++}
++
++.logic-audit-list > div {
++  display: grid;
++  grid-template-columns: 50px 70px minmax(0, 1fr);
++  gap: 6px;
++  padding: 6px 1px;
++  border-top: 1px solid rgba(37, 37, 37, 0.045);
++  font-family: var(--mono);
++  font-size: 11px;
++  line-height: 1.5;
++}
++
++.logic-audit-list > div:first-child {
++  border-top: 0;
++}
++
++.logic-audit-list time {
++  color: rgba(45, 45, 45, 0.3);
++}
++
++.logic-audit-list strong {
++  overflow: hidden;
++  color: rgba(85, 85, 85, 0.68);
++  text-overflow: ellipsis;
++}
++
++.logic-audit-list span {
++  overflow: hidden;
++  color: rgba(46, 46, 46, 0.47);
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.logic-source-card input {
++  margin-top: 7px;
++  font-family: var(--mono);
++  font-size: 10.5px;
++}
++
++.logic-source-card button {
++  height: 34px;
++  margin-top: 7px;
++  padding: 0 11px;
++  border-radius: 7px;
++}
++
++.logic-notice {
++  position: fixed;
++  right: 24px;
++  bottom: 21px;
++  z-index: 80;
++  max-width: 460px;
++  padding: 11px 14px;
++  border: 1px solid rgba(69, 69, 69, 0.1);
++  border-radius: 10px;
++  color: rgb(75, 75, 75);
++  background: rgba(253, 253, 253, 0.94);
++  box-shadow: 0 12px 32px rgba(53, 53, 53, 0.13);
++  font-size: 12px;
++  font-weight: 600;
++}
++
+ @media (max-width: 1120px) {
++  .logic-workspace {
++    grid-template-columns: minmax(0, 1fr) 330px;
++  }
+ 
+   .workspace-nav button {
+     padding: 0 8px;
+diff --git b/src/shared/bridge.ts a/src/shared/bridge.ts
+index dc73554..aaf49f4 100644
+--- b/src/shared/bridge.ts
++++ a/src/shared/bridge.ts
+@@ -19,6 +19,12 @@ import type {
+   ForgeGenerationResult,
+   ForgePlugin
+ } from "./forge";
++import type {
++  LogicActionResult,
++  LogicServiceStatus,
++  LogicSnapshot,
++  LogicTruth
++} from "./logic";
+ import type {
+   QqApplyPlanResult,
+   QqAnalyzeResult,
+@@ -36,12 +42,14 @@ export type StudioView =
+   | "timetable"
+   | "ai"
+   | "forge"
++  | "logic"
+   | "qqTasks";
+ export type DataChangeKind =
+   | "notes"
+   | "schedule"
+   | "ai"
+   | "forge"
++  | "logic"
+   | "qqTasks";
+ 
+ export interface NexusBridge {
+@@ -109,6 +117,19 @@ export interface NexusBridge {
+     fetchWidget(pluginId: string, widgetId: string): Promise<ForgeFetchResult>;
+     reveal(pluginId: string): Promise<void>;
+   };
++  logic: {
++    status(): Promise<LogicServiceStatus>;
++    start(): Promise<LogicServiceStatus>;
++    snapshot(since: number): Promise<LogicSnapshot>;
++    truth(): Promise<LogicTruth | null>;
++    chat(text: string): Promise<LogicActionResult>;
++    setQuiet(quiet: boolean): Promise<LogicActionResult>;
++    safeword(): Promise<LogicActionResult>;
++    away(reason: string): Promise<LogicActionResult>;
++    back(): Promise<LogicActionResult>;
++    openPanel(): Promise<void>;
++    saveRoot(rootPath: string): Promise<void>;
++  };
+   qqTasks: {
+     snapshot(): Promise<QqTaskSnapshot>;
+     saveSettings(input: QqTasksSettingsInput): Promise<QqTasksSettings>;
+diff --git b/src/shared/layout.ts a/src/shared/layout.ts
+index caf1d61..13c3cda 100644
+--- b/src/shared/layout.ts
++++ a/src/shared/layout.ts
+@@ -173,8 +173,7 @@ function nearestFreeRect(
+ }
+ 
+ export function sanitizeSurface(surface: SurfaceLayout): SurfaceLayout {
+-  // Keep unknown third-party widgets; retire only this removed built-in contribution.
+-  const items = surface.items.filter((item) => item.widgetId !== "logic-assistant.companion").map((item) => ({
++  const items = surface.items.map((item) => ({
+     ...item,
+     rect: clampRect(item.rect, surface.canvas)
+   }));
+@@ -209,7 +208,7 @@ export function sanitizeSurface(surface: SurfaceLayout): SurfaceLayout {
+ 
+   return {
+     ...surface,
+-    items: items.map((item) => ({
++    items: surface.items.map((item) => ({
+       ...item,
+       rect: rects.get(item.instanceId) ?? clampRect(item.rect, surface.canvas)
+     }))
+diff --git b/src/shared/logic.ts a/src/shared/logic.ts
+new file mode 100644
+index 0000000..a1677a9
+--- /dev/null
++++ a/src/shared/logic.ts
+@@ -0,0 +1,126 @@
++import { z } from "zod";
++
++const boundedText = (max: number) =>
++  z
++    .string()
++    .max(max)
++    .catch("")
++    .default("");
++
++const finiteNumber = z.number().finite().catch(0).default(0);
++const booleanValue = z.boolean().catch(false).default(false);
++
++export const logicMessageSchema = z
++  .object({
++    id: z.number().int().nonnegative(),
++    who: z.enum(["logic", "you", "system"]).catch("system"),
++    text: boundedText(20_000),
++    kind: boundedText(120),
++    ts: finiteNumber,
++    time: boundedText(32),
++    exec: boundedText(500).optional(),
++    exec_kind: boundedText(40).optional()
++  })
++  .passthrough();
++
++export type LogicMessage = z.infer<typeof logicMessageSchema>;
++
++export const logicStateSchema = z
++  .object({
++    attitude: finiteNumber,
++    attitude_name: boundedText(80),
++    attitude_reason: boundedText(500),
++    address: boundedText(120),
++    affinity: finiteNumber,
++    budget_used: finiteNumber,
++    budget_total: finiteNumber,
++    punish_seconds_today: finiteNumber,
++    picklock_used: finiteNumber,
++    picklock_quota: finiteNumber,
++    silent: booleanValue,
++    silent_left: finiteNumber,
++    proactive: booleanValue,
++    backend: boundedText(80),
++    hotkey: boundedText(120),
++    away: booleanValue,
++    away_left: finiteNumber,
++    away_reason: boundedText(500),
++    away_minutes: finiteNumber,
++    memory: z.record(z.string(), z.unknown()).catch({}).default({}),
++    mood: finiteNumber,
++    mood_word: boundedText(80),
++    mood_base: finiteNumber,
++    mood_earned: finiteNumber,
++    arousal: finiteNumber,
++    arousal_level: finiteNumber,
++    arousal_name: boundedText(80),
++    debt: boundedText(500),
++    debt_level: finiteNumber,
++    debt_ms: finiteNumber,
++    debt_count: finiteNumber,
++    his_arousal: finiteNumber,
++    his_level: finiteNumber,
++    his_name: boundedText(80),
++    physical: booleanValue
++  })
++  .passthrough();
++
++export type LogicState = z.infer<typeof logicStateSchema>;
++
++export const logicTruthLogSchema = z
++  .object({
++    time: boundedText(32),
++    action: boundedText(120),
++    detail: boundedText(1_000)
++  })
++  .strict();
++
++export const logicTruthSchema = z
++  .object({
++    attitude_name: boundedText(80),
++    attitude_reason: boundedText(500),
++    address: boundedText(120),
++    affinity: finiteNumber,
++    arousal: finiteNumber,
++    arousal_name: boundedText(80),
++    mood: finiteNumber,
++    mood_word: boundedText(80),
++    mood_base: finiteNumber,
++    mood_earned: finiteNumber,
++    his_arousal: finiteNumber,
++    his_name: boundedText(80),
++    debt: boundedText(500),
++    physical: booleanValue,
++    fuse: z.array(finiteNumber).length(3).catch([0, 0, 0]),
++    soft: z.array(finiteNumber).length(2).catch([0, 0]),
++    min_gap: finiteNumber,
++    daily_budget: finiteNumber,
++    budget_used: finiteNumber,
++    picklock_used: finiteNumber,
++    picklock_quota: finiteNumber,
++    log: z.array(logicTruthLogSchema).max(100).catch([]).default([])
++  })
++  .passthrough();
++
++export type LogicTruth = z.infer<typeof logicTruthSchema>;
++
++export interface LogicServiceStatus {
++  connected: boolean;
++  managed: boolean;
++  rootPath: string;
++  port: number | null;
++  lastError: string | null;
++}
++
++export interface LogicSnapshot {
++  service: LogicServiceStatus;
++  state: LogicState | null;
++  messages: LogicMessage[];
++  lastId: number;
++}
++
++export interface LogicActionResult {
++  ok: boolean;
++  reply?: string;
++  error?: string;
++}
+diff --git a/tests/layout-retirement.test.ts b/tests/layout-retirement.test.ts
+deleted file mode 100644
+--- a/tests/layout-retirement.test.ts
++++ /dev/null
+@@ -1,23 +0,0 @@
+-import assert from "node:assert/strict";
+-import test from "node:test";
+-import { migrateLayoutDocument } from "../src/shared/layout.ts";
+-import { createDefaultLayout } from "../src/renderer/plugins/island/default-layout.ts";
+-
+-test("removes the archived assistant from both surfaces without moving other widgets", () => {
+-  const layout = createDefaultLayout();
+-  for (const surface of [layout.compact, layout.expanded]) {
+-    surface.items.push({ ...structuredClone(surface.items[0]), instanceId: "retired-assistant", widgetId: "logic-assistant.companion" });
+-  }
+-  const expected = createDefaultLayout();
+-  const migrated = migrateLayoutDocument(layout);
+-  assert.deepEqual(migrated, migrateLayoutDocument(expected));
+-  assert.ok(layout.compact.items.some(item => item.instanceId === "retired-assistant"));
+-});
+-test("keeps unrecognized Forge widgets when retiring a built-in module", () => {
+-  const layout = createDefaultLayout();
+-  layout.compact.canvas.allowOverlap = true;
+-  const external = { ...structuredClone(layout.compact.items[0]), instanceId: "external-widget", widgetId: "custom-api.status" };
+-  layout.compact.items.push(external);
+-  const migrated = migrateLayoutDocument(layout);
+-  assert.deepEqual(migrated.compact.items.find(item => item.instanceId === external.instanceId), external);
+-});

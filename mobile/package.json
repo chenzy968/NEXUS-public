@@ -1,0 +1,33 @@
+{
+  "name": "nexus-android",
+  "private": true,
+  "version": "0.3.16",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "sync": "cap sync android",
+    "apk": "npm run build && cap sync android && node ../scripts/build-android.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/camera": "^8.0.0",
+    "@capacitor/core": "8.6.2",
+    "fflate": "0.8.3",
+    "lucide-react": "^0.468.0",
+    "pdfjs-dist": "6.5.438",
+    "peerjs": "^1.5.5",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.2",
+    "@types/react": "^19.0.3",
+    "@types/react-dom": "^19.0.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}

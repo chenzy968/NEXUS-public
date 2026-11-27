@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "forge-github-repo",
+  "name": "GitHub 仓库",
+  "description": "在灵动岛中查看一个公开 GitHub 仓库的关注、Fork 与 Issue 数据。",
+  "version": "1.0.0",
+  "api": {
+    "defaultBaseUrl": "https://api.github.com",
+    "authType": "none",
+    "authHeader": "Authorization",
+    "authQueryParameter": "api_key"
+  },
+  "widgets": [
+    {
+      "id": "forge-github-repo.overview",
+      "name": "仓库概览",
+      "description": "公开仓库的 Stars、Forks 和开放 Issue。",
+      "icon": "code",
+      "refreshSeconds": 300,
+      "design": {
+        "archetype": "metric",
+        "accent": "ocean",
+        "compactEmphasis": "number"
+      },
+      "request": {
+        "path": "/repos/electron/electron",
+        "query": []
+      },
+      "display": {
+        "compact": {
+          "label": "GITHUB",
+          "primary": "{{response.stargazers_count}}",
+          "secondary": "{{response.full_name}}"
+        },
+        "expanded": {
+          "eyebrow": "OPEN SOURCE",
+          "title": "{{response.full_name}}",
+          "description": "{{response.description}}",
+          "metrics": [
+            {
+              "label": "Stars",
+              "value": "{{response.stargazers_count}}"
+            },
+            {
+              "label": "Forks",
+              "value": "{{response.forks_count}}"
+            },
+            {
+              "label": "Issues",
+              "value": "{{response.open_issues_count}}"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,157 @@
+.ai-assistant-area {
+  position: absolute;
+  inset: 16px;
+  z-index: 2;
+  pointer-events: none;
+}
+.ai-assistant-position {
+  --ring-grip-angle: 0deg;
+  --ring-grip-duration: 380ms;
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 56px;
+  height: 56px;
+}
+.ai-assistant-position[data-flight="flying"] { transition: transform 365ms cubic-bezier(.19, .83, .22, 1); }
+.ai-assistant-trigger {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 5px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+.ai-assistant-trigger:focus-visible {
+  outline: 2px solid #666;
+  outline-offset: 2px;
+}
+.ai-assistant-grip {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: transform var(--ring-grip-duration) cubic-bezier(.2, 1.21, .36, 1), filter 220ms ease-out;
+}
+.ai-assistant-position[data-motion] { will-change: transform; }
+.ai-assistant-position[data-motion="held"] {
+  --ring-grip-angle: calc(137deg + var(--ring-bank, 0deg));
+  --ring-grip-duration: 320ms;
+}
+.ai-assistant-position[data-motion="gliding"] {
+  --ring-grip-angle: calc(137deg + var(--ring-bank, 0deg));
+  --ring-grip-duration: 260ms;
+}
+.ai-assistant-position[data-motion="held"] .ai-assistant-trigger { cursor: grabbing; }
+.ai-assistant-position[data-motion="held"] .ai-assistant-grip {
+  transform: translateY(-3px) rotate(var(--ring-grip-angle)) scale(1.10);
+  filter: drop-shadow(2px 4px 3px #0003);
+}
+.ai-assistant-position[data-motion="gliding"] .ai-assistant-grip {
+  transform: rotate(var(--ring-grip-angle)) scale(1.04);
+  filter: drop-shadow(1px 2px 2px #0002);
+}
+.assistant-ring {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transition: transform 220ms cubic-bezier(.2, .8, .2, 1);
+}
+.ai-assistant-position:not([data-motion]) .ai-assistant-trigger:hover .assistant-ring[data-activity="idle"] {
+  transform: rotate(6deg);
+}
+.assistant-ring-motion { transform-origin: 32px 32px; }
+.assistant-ring-aim {
+  transform-origin: 32px 32px;
+  transform: rotate(var(--ring-aim, 0deg));
+  transition: transform 285ms cubic-bezier(.2, .82, .24, 1);
+}
+.ai-assistant-position[data-aiming] .assistant-ring .assistant-ring-motion { animation: none; }
+.ai-assistant-position[data-aiming] .ai-assistant-trigger:hover .assistant-ring[data-activity="idle"] { transform: none; }
+.assistant-ring-body { stroke: #202020; }
+.assistant-ring-face {
+  --ring-eye-left: path("M 26 26 C 26 28 26 30 26 31.5");
+  --ring-eye-right: path("M 38 26 C 38 28 38 30 38 31.5");
+  --ring-mouth: path("M 28 36.5 C 29.2 38.2 30.7 39 32.5 39 C 34.5 39 36 38 37 36.3");
+  transform-origin: 32px 32px;
+  transform: rotate(calc(-1 * var(--ring-grip-angle)));
+  transition: transform var(--ring-grip-duration) cubic-bezier(.2, 1.21, .36, 1);
+}
+.assistant-ring-eyes {
+  transform: translate(var(--ring-gaze-x, 0px), var(--ring-gaze-y, 0px));
+  transition: transform 140ms cubic-bezier(.2, .72, .25, 1);
+}
+/* Each eye uses one cubic segment and the mouth uses two, so the paths can interpolate. */
+.assistant-ring-face path { transition: d 190ms cubic-bezier(.3, .1, .24, 1); }
+.assistant-ring-eye-left { d: var(--ring-eye-left); }
+.assistant-ring-eye-right { d: var(--ring-eye-right); }
+.assistant-ring-mouth { d: var(--ring-mouth); }
+.assistant-ring[data-activity="received"] .assistant-ring-face {
+  --ring-eye-left: path("M 26 24.5 C 26 26.7 26 29 26 31.5");
+  --ring-eye-right: path("M 38 24.5 C 38 26.7 38 29 38 31.5");
+  --ring-mouth: path("M 29 37.4 C 29 33.1 35 33.1 35 37.4 C 35 41.6 29 41.6 29 37.4");
+}
+.assistant-ring[data-activity="working"] .assistant-ring-face {
+  --ring-eye-left: path("M 27.5 24.5 C 27.5 26 27.5 27.5 27.5 29.4");
+  --ring-eye-right: path("M 39.5 24.5 C 39.5 26 39.5 27.5 39.5 29.4");
+  --ring-mouth: path("M 29 38 C 30.2 36.7 31.6 36.2 33 37.3 C 34.5 38.4 35.8 38.2 37 37.4");
+}
+.assistant-ring[data-activity="complete"] .assistant-ring-face,
+.assistant-ring[data-smiling] .assistant-ring-face {
+  --ring-eye-left: path("M 22.8 30 C 23.7 25.7 28.3 25.7 29.2 30");
+  --ring-eye-right: path("M 34.8 30 C 35.7 25.7 40.3 25.7 41.2 30");
+  --ring-mouth: path("M 25 35.8 C 26.9 39.8 29.3 41.5 32 41.5 C 34.7 41.5 37.1 39.8 39 35.8");
+}
+.ai-assistant-position[data-motion] .assistant-ring .assistant-ring-face {
+  --ring-eye-left: path("M 23.3 30 C 24.9 29.2 27.1 29.2 28.7 30");
+  --ring-eye-right: path("M 35.3 30 C 36.9 29.2 39.1 29.2 40.7 30");
+  --ring-mouth: path("M 29.6 37.1 C 29.6 34.1 34.4 34.1 34.4 37.1 C 34.4 40.1 29.6 40.1 29.6 37.1");
+}
+.assistant-ring[data-activity="received"] .assistant-ring-motion {
+  animation: assistant-ring-nod 260ms cubic-bezier(.3, .02, .26, 1) both;
+}
+.assistant-ring[data-activity="working"] .assistant-ring-motion {
+  animation: assistant-ring-rock 1900ms ease-in-out infinite;
+}
+.assistant-ring[data-activity="complete"] .assistant-ring-motion {
+  animation: assistant-ring-lift 740ms cubic-bezier(.25, .75, .25, 1) both;
+}
+.assistant-ring[data-activity="idle"][data-smiling] .assistant-ring-motion {
+  animation: assistant-ring-chuckle 420ms cubic-bezier(.24, .7, .22, 1) both;
+}
+@keyframes assistant-ring-chuckle {
+  0%, 100% { transform: none; }
+  26% { transform: translateY(-2px) rotate(-6deg) scale(1.05); }
+  60% { transform: translateY(1px) rotate(3deg); }
+}
+@keyframes assistant-ring-nod {
+  0% { transform: none; }
+  51% { transform: translateY(2px) rotate(17deg) scale(.93); }
+  100% { transform: rotate(5deg); }
+}
+@keyframes assistant-ring-rock {
+  0%, 100% { transform: rotate(5deg); }
+  50% { transform: rotate(-10deg); }
+}
+@keyframes assistant-ring-lift {
+  0% { transform: rotate(-4deg); }
+  25% { transform: translateY(-4px) rotate(14deg) scale(1.09); }
+  55% { transform: rotate(-3deg) scale(.985); }
+  100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-assistant-position .ai-assistant-grip, .assistant-ring, .assistant-ring-face,
+  .assistant-ring-eyes, .assistant-ring-face path { transition: none; }
+  .ai-assistant-position[data-motion="held"] { --ring-grip-angle: 137deg; }
+  .ai-assistant-position[data-motion="held"] .ai-assistant-grip { transform: rotate(137deg); }
+  .ai-assistant-position:not([data-motion]) .ai-assistant-trigger:hover .assistant-ring[data-activity="idle"] { transform: none; }
+  .assistant-ring[data-activity] .assistant-ring-motion,
+  .assistant-ring[data-activity][data-smiling] .assistant-ring-motion { animation: none; }
+  .ai-assistant-position[data-flight] { transition: none; }
+  .assistant-ring-aim { transition: none; }
+}

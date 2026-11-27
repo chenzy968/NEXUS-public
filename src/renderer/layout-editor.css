@@ -1,0 +1,9 @@
+.layout-target-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:0 0 12px; }
+.layout-target-toolbar > label { display:flex; gap:8px; align-items:center; color:#777; font-size:11px; }
+.layout-target-toolbar select { padding:5px 8px; color:#555; border:1px solid #ddd; border-radius:5px; background:#fff; font:inherit; }
+.desktop-stage.is-taskbar-editor { overflow:auto; background:#f7f7f8; }
+.desktop-stage.is-taskbar-editor .stage-orbit { display:none; }
+.desktop-stage.is-taskbar-editor .island-anchor { min-width:max-content; }
+.layout-item[data-widget="desktop.drag-handle"] { padding:0; }
+.desktop-grip-widget { display:grid; place-items:center; width:100%; height:100%; color:var(--muted); }
+.overlay-root.is-taskbar .desktop-grip-widget { -webkit-app-region:drag; cursor:grab; }

@@ -1,0 +1,22 @@
+.theme-button { position: relative; display: grid; place-items: center; width: 31px; height: 30px; padding: 0; flex-shrink: 0; color: #666; background: #fff; border: 1px solid #e4e4e4; border-radius: 7px; cursor: pointer; }
+.theme-button-dot { width: 5px; height: 5px; position: absolute; right: 4px; bottom: 4px; border-radius: 50%; background: var(--accent); }
+.theme-dialog { width: 340px; max-width: calc(100vw - 40px); padding: 24px; border: 1px solid #e7e7e7; border-radius: 12px; color: #222; background: #fff; box-shadow: 0 24px 90px #00000026; }
+.theme-dialog::backdrop { background: #00000030; backdrop-filter: blur(3px); }
+.theme-dialog[open] { animation: dialog-in 220ms var(--ease-out) both; }
+.theme-dialog > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 22px; }
+.theme-dialog h2 { margin: 0; font-size: 19px; font-weight: 700; }
+.theme-dialog p { color: #888; font-size: 12px; margin: 8px 0 0; }
+.theme-spectrum { position: relative; height: 170px; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), var(--picker-hue); border-radius: 6px; cursor: crosshair; touch-action: none; }
+.theme-spectrum > span { position: absolute; width: 12px; height: 12px; border: 2px solid white; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px #0008; pointer-events: none; }
+.theme-hue { width: 100%; height: 12px; margin: 18px 0; padding: 0; appearance: none; border: 0; border-radius: 6px; background: linear-gradient(to right, red, #ff0, #0f0, #0ff, #00f, #f0f, red); cursor: pointer; }
+.theme-hue::-webkit-slider-thumb { width: 9px; height: 17px; appearance: none; border: 2px solid #fff; border-radius: 3px; background: transparent; box-shadow: 0 0 0 1px #0006; }
+.theme-color-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.theme-color-row label { display: flex; align-items: center; gap: 8px; color: #888; font-size: 11px; }
+.theme-color-row input { width: 84px; padding: 6px 8px; color: #333; border: 1px solid #ddd; border-radius: 5px; font-family: var(--font); font-size: 11px; }
+.theme-reset { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: #777; font-size: 11px; cursor: pointer; padding: 3px; }
+.theme-reset i { width: 10px; height: 10px; border-radius: 50%; background: #002fa7; }
+.theme-example { display: flex; align-items: center; gap: 12px; margin-top: 21px; padding-top: 18px; border-top: 1px solid #eee; font-size: 11px; color: #999; }
+.theme-example-selection { color: var(--accent-text); background: var(--accent-soft); padding: 5px 8px; border-radius: 4px; }
+.theme-example button { margin-left: auto; padding: 6px 14px; background: var(--accent); color: var(--accent-contrast); border: 0; border-radius: 5px; font-size: 11px; cursor: default; }
+.theme-dialog > footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 25px; }
+@keyframes dialog-in { from { opacity: 0; translate: 0 6px; scale: .99; } to { opacity: 1; translate: 0 0; scale: 1; } }

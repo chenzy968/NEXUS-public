@@ -1,0 +1,106 @@
+.knowledge-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 252px;
+  min-width: 0;
+  min-height: 440px;
+  height: var(--knowledge-workbench-height, calc(100dvh - 163px));
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid #e0e1e5;
+  border-radius: 13px;
+  background: #fff;
+}
+.knowledge-workbench .knowledge-space {
+  min-height: 0;
+  background: radial-gradient(ellipse at 48% 35%, #fafbfc 4%, #f1f2f4 67%, #eceef0 100%);
+}
+.knowledge-workbench .knowledge-space > svg { inset-inline-start: 3%; width: 94%; }
+.knowledge-workbench .knowledge-space-switch,
+.knowledge-workbench .knowledge-space-controls {
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.knowledge-workbench .knowledge-space-switch { top: 15px; left: 16px; gap: 14px; }
+.knowledge-workbench .knowledge-space-switch > button {
+  padding: 5px 1px 6px;
+  border-radius: 0;
+  color: #626570;
+  background: transparent;
+  font-size: 12px;
+}
+.knowledge-workbench .knowledge-space-switch > button[aria-pressed="true"] {
+  color: #202125;
+  background: transparent;
+  box-shadow: inset 0 -1px #292a2e;
+}
+.knowledge-workbench .knowledge-space-controls > button { width: 28px; height: 28px; border-radius: 5px; color: #51545d; }
+.knowledge-workbench .knowledge-space-help { color: #636774; }
+.knowledge-workbench .knowledge-space[data-view="timeline"] > svg { height: calc(100% - 45px); }
+.knowledge-workbench .knowledge-space[data-view="timeline"] .knowledge-space-controls { bottom: 56px; }
+.knowledge-workbench .knowledge-space[data-view="timeline"] .knowledge-space-help { bottom: 63px; }
+.knowledge-workbench .knowledge-timebar {
+  inset: auto 0 0;
+  padding: 7px 16px 8px;
+  border: 0;
+  border-top: 1px solid #e0e2e6;
+  border-radius: 0;
+  background: #fafbfc;
+}
+.knowledge-workbench .knowledge-timebar input[type="date"],
+.knowledge-workbench .knowledge-timebar input[type="number"] {
+  border-color: transparent;
+  background: transparent;
+  color: #26272b;
+  font-weight: 600;
+}
+.knowledge-workbench .knowledge-timebar input[type="number"] { width: 43px; }
+.knowledge-workbench .knowledge-timebar-date > button { color: #5c616d; }
+.knowledge-workbench .knowledge-timebar-date > button[aria-pressed="true"] {
+  color: #202124;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.knowledge-record {
+  min-width: 0;
+  padding: 25px 21px;
+  border-inline-start: 1px solid #e0e1e5;
+  overflow: auto;
+  background: #fff;
+  color: #25262a;
+}
+.knowledge-record-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.knowledge-record time { color: #626672; font-size: 11px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.knowledge-record h2 { margin: 8px 0 13px; font-size: 21px; line-height: 1.3; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.knowledge-record p { margin: 0; color: #4f535e; font-size: 13px; line-height: 1.83; }
+.knowledge-record-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.knowledge-record-related h3 { margin: 25px 0 5px; font-size: 11px; color: #626672; font-weight: 600; }
+.knowledge-record-related button {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border: 0; border-bottom: 1px solid #e8e8ec; background: transparent;
+  color: inherit; padding: 9px 0; text-align: left; font: inherit; font-size: 12px; cursor: pointer;
+}
+.knowledge-record-related button > span { overflow-wrap: anywhere; }
+.knowledge-record-related button svg { flex: none; color: #787c86; }
+.knowledge-record-related button:hover { color: var(--accent, #002fa7); }
+.knowledge-record-empty { display: flex; gap: 8px; align-items: center; color: #6b6f79; font-size: 12px; }
+.knowledge-record-empty svg { flex: none; }
+@media (max-width: 880px) {
+  .knowledge-workbench { grid-template-columns: minmax(0, 1fr) 210px; }
+  .knowledge-record { padding: 17px 14px; }
+}
+@media (max-width: 650px) {
+  .knowledge-workbench {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: minmax(350px, 58dvh) auto;
+    height: auto;
+  }
+  .knowledge-record { border-inline-start: 0; border-top: 1px solid #e0e1e5; }
+}
+@media (max-width: 510px) {
+  .knowledge-workbench .knowledge-space[data-view="timeline"] > svg { height: calc(100% - 53px); }
+  .knowledge-workbench .knowledge-space[data-view="timeline"] .knowledge-space-controls { bottom: 61px; }
+}

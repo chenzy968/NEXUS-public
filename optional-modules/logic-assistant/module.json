@@ -1,0 +1,42 @@
+{
+  "id": "logic-assistant",
+  "name": "编程助手",
+  "status": "archived",
+  "hostVersion": "0.5.1",
+  "sourceCommit": "0b29a2f",
+  "backend": {
+    "path": "D:\\编程助手\\logic",
+    "runtime": "Python 3.9",
+    "copied": false
+  },
+  "files": [
+    {
+      "path": "src/main/services/logic.ts",
+      "sha256": "b2f9bf6a50abf7e145120cc22b13c830e45ab1ab9e35adbef774fe44d3f1dfb9"
+    },
+    {
+      "path": "src/shared/logic.ts",
+      "sha256": "c02ebb1a6a8d64e55f7ef3a633666ae6a6070b20de9cae627028c7b1278a9070"
+    },
+    {
+      "path": "src/renderer/plugins/logic/index.tsx",
+      "sha256": "39125fa1eb12981e5ec1d6bc59d8ddb549875ac439b42ac4a027b177f80b65a4"
+    },
+    {
+      "path": "src/renderer/plugins/logic/LogicView.tsx",
+      "sha256": "d5054c745297beb980d7173b0afccbe0342bdc99658e12781da10cc0b424c6ea"
+    },
+    {
+      "path": "src/renderer/plugins/logic/LogicWidget.tsx",
+      "sha256": "14eab7f76d87880c00d8c3d9a13a3639528ae94b5a563ff07de1fa56a608c44d"
+    },
+    {
+      "path": "docs/logic-assistant.md",
+      "sha256": "4fa5b678f09a8e3ec816b8211f057d1de64eba8707d00b8cb619f005520d3de9"
+    },
+    {
+      "path": "src/renderer/plugins/logic/styles.css",
+      "sha256": "15ddeb2f3456279a8e46fd76da15017470f04d6fe1ed2e5d12d4216b0aa3a9d2"
+    }
+  ]
+}

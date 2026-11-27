@@ -1,0 +1,62 @@
+.api-manager { min-height: 0; min-width: 0; color: var(--ink); }
+.api-manager--embedded { display: flex; flex: 1; flex-direction: column; gap: 18px; overflow: hidden; }
+.api-manager-header { align-items: center; }
+.api-title-row { display: flex; align-items: center; gap: 12px; }
+.api-title-row h1, .api-title-row h2 { margin: 0; font-size: 25px; font-weight: 700; letter-spacing: 0; }
+.api-manager--embedded h2 { font-size: 20px; }
+.api-scroll { min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 0 5px 28px 0; }
+.api-policy { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 17px 20px; border: 1px solid var(--line); border-radius: 13px; background: #fff; }
+.api-policy strong { display: block; font-size: 14px; font-weight: 700; }
+.api-policy span { display: block; margin-top: 6px; font-size: 11px; color: var(--muted); }
+.api-policy.is-paused { background: #eee; }
+.api-workspace { display: grid; grid-template-columns: 180px minmax(0,1fr); align-items: start; gap: 24px; margin-top: 24px; }
+.api-service-list { display: flex; flex-direction: column; gap: 7px; }
+.api-service-list > button { text-align: left; padding: 16px; border: 1px solid transparent; border-radius: 11px; background: transparent; color: var(--ink); cursor: pointer; transition: background .18s, border-color .18s; }
+.api-service-list > button:hover { background: #ececec; }
+.api-service-list > button.is-selected { border-color: rgba(var(--accent-rgb), .14); background: var(--accent-soft); }
+.api-service-list strong { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.api-service-list span:not(.api-dot), .api-service-list small { display: block; margin-top: 7px; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.api-service-list > button:disabled { cursor: default; }
+.api-dot { display: block; width: 5px; height: 5px; border-radius: 50%; background: #aaa; }
+.api-dot.is-on { background: var(--accent); }
+.api-editor { min-width: 0; padding: 23px 25px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.api-section-title { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 17px; }
+.api-section-title h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.api-section-title > span { color: var(--muted); font-size: 11px; }
+.api-editor fieldset { min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 0; margin: 0; border: 0; }
+.api-editor label { display: flex; flex-direction: column; gap: 8px; font-size: 12px; font-weight: 600; }
+.api-editor input:not([type=checkbox]), .api-editor select { width: 100%; min-width: 0; height: 39px; padding: 0 11px; border: 1px solid #dedede; border-radius: 7px; color: var(--ink); background: #fafafa; font-family: var(--font); font-size: 12px; outline: none; }
+.api-editor input:focus, .api-editor select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.api-field-row { display: flex; gap: 14px; }
+.api-field-row > label { min-width: 0; flex: 1; }
+.api-editor .api-checkbox { display: inline-flex; align-items: center; flex-direction: row; gap: 8px; font-size: 11px; font-weight: 500; }
+.api-checkbox input { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; }
+.api-source-state { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 11px 0; border-block: 1px solid var(--line); font-size: 11px; }
+.api-source-state span { color: var(--muted); }
+.api-source-state strong { font-weight: 600; }
+.api-hint { margin: 8px 0 0; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.8; }
+.api-editor .api-hint { margin-top: 0; }
+.api-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 23px 0 11px; }
+.api-test-button { margin-left: auto; }
+.api-feedback { margin: 14px 0 0; color: var(--accent); font-size: 12px; }
+.api-error { position: sticky; bottom: 0; z-index: 1; margin: 18px 0 0; padding: 12px 16px; border: 1px solid #d6d6d6; border-radius: 8px; background: #f0f0f0; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.api-plugin-section, .api-history { padding: 22px 0 0; margin-top: 26px; border-top: 1px solid var(--line); }
+.api-plugin-row { display: flex; align-items: center; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.api-plugin-row > div { min-width: 0; flex: 1; }
+.api-plugin-row strong, .api-plugin-row span, .api-plugin-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.api-plugin-row strong { font-size: 12px; }
+.api-plugin-row span, .api-plugin-row small { margin-top: 5px; font-size: 11px; color: var(--muted); }
+.api-history .api-section-title { margin-bottom: 0; }
+.api-table-scroll { overflow: auto; margin-top: 16px; }
+.api-history table { border-collapse: collapse; width: 100%; text-align: left; font-size: 11px; white-space: nowrap; }
+.api-history th { padding: 9px 12px; color: var(--muted); font-weight: 500; }
+.api-history td { padding: 12px; border-top: 1px solid var(--line); max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.api-history td small { display: block; margin-top: 4px; font-size: 10px; color: var(--muted); }
+.api-empty { padding: 25px 0; color: var(--muted); font-size: 12px; }
+.api-spin { animation: api-spin 1s linear infinite; }
+@keyframes api-spin { to { transform: rotate(360deg); } }
+.api-manager button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.api-manager button:disabled { opacity: .45; }
+@media (max-width: 850px) { .api-workspace { grid-template-columns: 140px minmax(0,1fr); gap: 14px; } .api-editor { padding: 20px; } }
+@media (max-width: 620px) { .api-workspace { display: flex; flex-direction: column; } .api-service-list { width: 100%; flex-direction: row; flex-wrap: wrap; } .api-service-list > button { flex: 1; padding: 11px; } .api-service-list > small { width: 100%; } .api-editor { width: 100%; } .api-field-row { flex-direction: column; } }
+@media (prefers-reduced-motion: reduce) { .api-service-list > button { transition: none; } .api-spin { animation: none; } }

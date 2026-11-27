@@ -1,0 +1,4 @@
+interface:
+  display_name: "NEXUS Plugin Forge"
+  short_description: "从 cURL 或 API 文档生成 NEXUS 原生数据插件"
+  default_prompt: "使用 $nexus-plugin-forge，把这个 API 变成版式原生、可校准、可直接放入灵动岛的 NEXUS 插件。"

@@ -1,0 +1,125 @@
+@import "../../src/renderer/plugins/ai/assistant-ring.css";
+
+.assistant-page.mobile-assistant {
+  position: relative;
+  padding: 0 12px 7px;
+  background: #f8f8f8;
+}
+.mobile-assistant .ai-assistant-area { inset: 5px 9px 86px; z-index: 3; }
+.mobile-assistant .ai-assistant-position { width: 38px; height: 38px; }
+.mobile-assistant .ai-assistant-trigger { padding: 2px; }
+.mobile-assistant .ai-assistant-trigger:hover { background: transparent; }
+.mobile-chat-tools { display: flex; align-items: center; gap: 2px; }
+.mobile-chat-tools .icon { width: 39px; height: 38px; color: #55585f; }
+.mobile-chat-history { display: grid; gap: 6px; padding: 14px 20px 22px; }
+.mobile-chat-history input { width: 100%; padding: 8px 10px; margin-bottom: 4px; }
+.mobile-chat-history-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 11px 9px; border-radius: 9px; background: transparent; text-align: left; }
+.mobile-chat-history-row:hover, .mobile-chat-history-row:focus-visible { background: #ededee; }
+.mobile-chat-history-row strong { min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-chat-history-row small { flex: none; color: #585c64; }
+.mobile-chat-reset p { font-size: 14px; color: #55585f; }
+.mobile-assistant .attachments { flex-wrap: wrap; }
+.composer-document {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  max-width: 190px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f5f5f5;
+  color: #34363b;
+  text-align: left;
+}
+.composer-document > svg { flex: none; }
+.composer-document > span { min-width: 0; }
+.composer-document strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.composer-document small { display: block; margin-top: 2px; color: #64666b; font-size: 10px; }
+.attachments .composer-document { max-width: 150px; }
+.message .composer-document { margin: 5px 5px 0 0; }
+.attachment-loading { display: block; padding-bottom: 7px; color: #64666b; }
+.mobile-assistant .messages {
+  padding: 37px 4px 12px;
+  scrollbar-width: thin;
+}
+.mobile-assistant[data-empty] .messages { padding-top: 0; }
+.mobile-greeting {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0 23px 11%;
+  text-align: center;
+}
+.mobile-greeting h1 {
+  font-size: clamp(21px, 5.8vw, 30px);
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+  animation: mobile-greet 320ms cubic-bezier(.2, .8, .2, 1) both;
+}
+.mobile-assistant .message { position: relative; width: fit-content; font-size: 14px; }
+.mobile-assistant .message.assistant { margin-left: 36px; width: auto; }
+.reply-anchor { position: absolute; width: 26px; height: 26px; top: 0; left: -34px; pointer-events: none; }
+.reply-text { user-select: text; }
+.unrevealed { opacity: 0; }
+.mobile-assistant .message.user { margin-left: auto; width: fit-content; max-width: 87%; padding: 8px 12px; background: #ebebec; }
+.mobile-assistant .thinking { margin-left: 36px; padding: 8px 0; }
+.mobile-assistant .composer { position: relative; align-self: center; width: min(100% - 14px, 470px); border-radius: 19px; padding: 6px 9px; box-shadow: 0 1px 5px #00000005; }
+.mobile-assistant .composer > textarea { display: block; resize: none; min-height: 30px; max-height: 108px; field-sizing: content; padding: 4px; }
+.mobile-assistant .composer .icon { color: #55585f; }
+.mobile-assistant .composer .send { width: 32px; height: 32px; }
+.composer-attach-button { width: 35px; height: 35px; border-radius: 50%; background: #f0f0f1; }
+.composer-attach-button svg { transition: transform 220ms cubic-bezier(.2, .8, .2, 1); }
+.composer-attach-button[aria-expanded=true] svg { transform: rotate(45deg); }
+.composer-attach-menu {
+  position: absolute;
+  z-index: 6;
+  inset: auto auto calc(100% + 8px) 8px;
+  display: flex;
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fcfcfc;
+  box-shadow: 0 10px 26px #00000014;
+  transform-origin: 15px bottom;
+  animation: composer-attach-in 210ms cubic-bezier(.17, .82, .23, 1) both;
+}
+.composer-attach-menu button {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  width: 58px;
+  min-height: 52px;
+  padding: 6px;
+  border-radius: 9px;
+  background: transparent;
+  font-size: 11px;
+}
+.composer-attach-menu button:active, .composer-attach-menu button:focus-visible { background: #eeeeef; }
+.composer-dictation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 1px 5px 1px 7px;
+  margin: 2px 0 5px;
+  border-radius: 9px;
+  background: #f1f1f2;
+  font-size: 12px;
+}
+.composer-dictation [role=status] { display: flex; align-items: center; gap: 6px; margin-right: auto; }
+.composer-dictation .icon { width: 31px; height: 31px; }
+.composer-dictation[data-phase=listening] [role=status] > svg { color: var(--accent); animation: dictation-pulse 1400ms ease-in-out infinite; }
+@keyframes composer-attach-in { from { opacity: 0; transform: translateY(5px) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes dictation-pulse { 50% { opacity: .55; transform: scale(.91); } }
+@media (prefers-reduced-motion: reduce) {
+  .composer-attach-button svg { transition: none; }
+  .composer-attach-menu, .composer-dictation[data-phase=listening] [role=status] > svg { animation: none; }
+}
+.mobile-quote-button { margin: 4px auto; padding: 6px 12px; border-radius: 14px; background: #ededee; font-size: 12px; }
+.mobile-quote { margin: 0; padding-left: 10px; color: #62646a; border-left: 2px solid #cbccd0; line-height: 1.6; max-height: 9em; overflow: auto; }
+.mobile-assistant .mobile-navigation { display: inline-flex; gap: 4px; align-items: center; margin-top: 8px; }
+@keyframes mobile-greet { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .mobile-greeting h1 { animation: none; } }

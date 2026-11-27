@@ -1,0 +1,62 @@
+.mobile-drawer-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  --drawer-progress: 0;
+}
+.mobile-drawer-layer[data-open] { --drawer-progress: 1; pointer-events: auto; }
+.mobile-drawer-scrim {
+  position: absolute;
+  inset: 0;
+  background: #202124;
+  opacity: calc(var(--drawer-progress) * .32);
+  transition: opacity 310ms cubic-bezier(.2, .78, .24, 1);
+}
+.mobile-drawer {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(78%, 294px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: max(9px, env(safe-area-inset-top)) 13px max(13px, env(safe-area-inset-bottom));
+  background: #f9f9f9;
+  border-right: 1px solid #e6e6e7;
+  transform: translateX(calc((var(--drawer-progress) - 1) * 100%));
+  transition: transform 355ms cubic-bezier(.18, .8, .18, 1);
+  touch-action: pan-y;
+  user-select: none;
+}
+.mobile-drawer-layer[data-dragging] .mobile-drawer,
+.mobile-drawer-layer[data-dragging] .mobile-drawer-scrim { transition: none; }
+.mobile-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 60px;
+  padding-left: 12px;
+}
+.mobile-drawer-head strong { font-size: 15px; letter-spacing: 3px; }
+.mobile-drawer-head button { color: #4d4d50; }
+.mobile-drawer-pages { display: grid; gap: 5px; }
+.mobile-drawer-footer { margin-top: auto; border-top: 1px solid #e5e5e5; padding-top: 9px; }
+.mobile-drawer-pages button, .mobile-drawer-footer button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 49px;
+  padding: 0 12px;
+  border-radius: 11px;
+  background: transparent;
+  font-size: 14px;
+  text-align: left;
+  color: #37373a;
+}
+.mobile-drawer-pages button[aria-current=page] { background: #e9e9eb; color: #161617; font-weight: 700; }
+.mobile-drawer-pages button[aria-current=page] svg { color: var(--accent); }
+.mobile-drawer-pages button:active, .mobile-drawer-footer button:active { background: #ebebeb; }
+@media (prefers-reduced-motion: reduce) {
+  .mobile-drawer, .mobile-drawer-scrim { transition: none; }
+}

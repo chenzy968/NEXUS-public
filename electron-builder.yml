@@ -1,0 +1,24 @@
+appId: com.nexus.desktop
+productName: NEXUS
+asar: true
+directories:
+  output: release
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: assets
+    to: assets
+    filter:
+      - "**/*"
+      - "!native/phone-link-bridge.exe"
+      - "!native/desktop-shell.exe"
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  icon: assets/nexus.ico
+  artifactName: NEXUS-${version}-${arch}.${ext}
+portable:
+  artifactName: NEXUS-${version}-${arch}.${ext}
